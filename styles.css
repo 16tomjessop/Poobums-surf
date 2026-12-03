@@ -1421,3 +1421,74 @@ body {
   min-width: 100%;
   max-width: none;
 }
+
+/* ── Tablet layouts (iPad portrait + landscape, and iPhone landscape) ──────
+   Below 700px nothing here applies, so the phone layout is unchanged.
+   ≥700px  (iPad portrait, iPhone landscape): the page fills the screen and the
+           spot cards sit in two columns.
+   ≥1060px (iPad landscape): three columns.
+   The open (expanded) card and the non-card blocks in the list (home read,
+   audio player, empty/loading states) always span the full row, so the
+   detail panel keeps its graphs and tables at a readable size. */
+@media (min-width: 700px) {
+  body {
+    max-width: 1400px;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .break-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .break-list > :not(.break-card),
+  .break-list > .break-card.open {
+    grid-column: 1 / -1;
+  }
+
+  /* Two-hour slots: two per row, with the sun times on their own rows. */
+  .detail .two-hour-overview {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .detail .two-hour-overview > * {
+    margin: 0;
+  }
+
+  .detail .two-hour-overview > .sun-time {
+    grid-column: 1 / -1;
+  }
+
+  /* Same-spot day picker: a grid of days instead of one long column. */
+  .spot-day-list {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}
+
+@media (min-width: 1060px) {
+  .break-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .view-tabs {
+    max-width: 560px;
+  }
+
+  .detail .two-hour-overview {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* Graphs are drawn on a fixed ~700px canvas and scale with their box; on a
+     full-width landscape card that blows the labels up, so cap and centre them. */
+  .break-card.open .q-svg,
+  .break-card.open .tide-svg,
+  .break-card.open .mg-svg {
+    max-width: 860px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
