@@ -8,6 +8,11 @@
    BREAK PROFILES
    `facing`  = compass bearing the beach looks out to sea (deg). Waves arriving
                from this bearing hit straight on. Offshore wind = facing+180.
+   `bestSwell` (optional) = bearing the spot's best swell comes FROM, when that
+               isn't straight onto the beach (e.g. Cape Town beaches face W but
+               light up on SW groundswell). Defaults to `facing`.
+   `offshore`  (optional) = bearing the cleanest wind comes FROM, when the local
+               offshore isn't exactly facing+180 (e.g. the Cape southeaster).
    `minH/idealH/maxH` = swell height (m) thresholds: below min = too small,
                around ideal = sweet spot, above max = maxed-out/closing out.
    Edit these as you learn each spot — that's the whole point.
@@ -142,6 +147,9 @@ const BASE_BREAKS = [
   { id: 'elandsbay', name: 'Elands Bay', region: 'Western Cape', zone: 'West Coast',
     lat: -32.3110, lon: 18.3280, facing: 260, minH: 0.8, idealH: 2.0, maxH: 4.5,
     note: 'Forecast-only. Long left point off Baboon Point; SW groundswell wraps in and peels. E/SE is offshore — it handles the howling southeaster better than the open beaches. Holds size well.' },
+  { id: 'glenbeach', name: 'Glen Beach', region: 'Western Cape', zone: 'Atlantic Seaboard & Peninsula',
+    lat: -33.9469, lon: 18.3781, facing: 270, bestSwell: 230, offshore: 100, minH: 0.8, idealH: 1.8, maxH: 3.2,
+    note: 'Forecast-only. Small W-facing cove tucked behind the rocks at the north end of Camps Bay; mostly wedgy rights. Best on SW groundswell with an E wind; the southeaster is cross-off and the rocks give some shelter. Banks shift with the seasons.' },
   { id: 'houtbay', name: 'Hout Bay', region: 'Western Cape', zone: 'Atlantic Seaboard & Peninsula', oceanEye: 'hout-bay', camStatus: 'Online',
     lat: -34.0470, lon: 18.3480, facing: 205, minH: 0.8, idealH: 2.0, maxH: 4.0,
     note: 'Ocean Eye spot. Bay setup with strong local wind effects.' },
@@ -149,8 +157,8 @@ const BASE_BREAKS = [
     lat: -33.8150, lon: 18.4770, facing: 255, minH: 0.7, idealH: 1.8, maxH: 3.6,
     note: 'Ocean Eye spot. West Coast beach near Blouberg; wind-sensitive.' },
   { id: 'llandudno', name: 'Llandudno', region: 'Western Cape', zone: 'Atlantic Seaboard & Peninsula', oceanEye: 'llandudno', camStatus: 'Online',
-    lat: -34.0100, lon: 18.3415, facing: 250, minH: 0.8, idealH: 2.0, maxH: 4.0,
-    note: 'Ocean Eye spot. Powerful Atlantic beach break; tune size thresholds to what you actually surf.' },
+    lat: -34.0066, lon: 18.3400, facing: 280, bestSwell: 235, offshore: 115, minH: 1.0, idealH: 2.0, maxH: 3.5,
+    note: 'Ocean Eye spot. Heavy, hollow WNW-facing beach break with three peaks; the right off the rocks (the Gat) wedges into a thick barrel. Best on SW/WSW groundswell with the E/SE (southeaster) offshore. Starts working around 1-1.5m, fickle and closes out when big.' },
   { id: 'longbeach', name: 'Long Beach', region: 'Western Cape', zone: 'Atlantic Seaboard & Peninsula', oceanEye: 'long-beach', camStatus: 'Online',
     lat: -34.1370, lon: 18.3290, facing: 245, minH: 0.7, idealH: 1.8, maxH: 3.6,
     note: 'Ocean Eye spot. Kommetjie area beach break with Atlantic swell exposure.' },
@@ -246,6 +254,8 @@ function normalizeSpot(spot) {
     lat: num(spot.lat),
     lon: num(spot.lon),
     facing: normalizeBearing(spot.facing),
+    bestSwell: spot.bestSwell == null ? null : normalizeBearing(spot.bestSwell),
+    offshore: spot.offshore == null ? null : normalizeBearing(spot.offshore),
     minH: Math.max(0.1, num(spot.minH, 0.6)),
     idealH: Math.max(0.2, num(spot.idealH, 1.5)),
     maxH: Math.max(0.3, num(spot.maxH, 3.0)),
@@ -319,10 +329,19 @@ CUSTOM_SPOTS = loadCustomSpots();
 BREAKS = buildBreakList();
 
 /* ----------------------------- rating engine ---------------------------- */
+
+/* Bearing the cleanest (offshore) wind blows FROM for this spot/bank. */
+function offshoreOf(p) {
+  return p.offshore == null ? (p.facing + 180) % 360 : p.offshore;
+}
+
+/* Bearing the spot's best swell arrives FROM. */
+function bestSwellOf(p) {
+  return p.bestSwell == null ? p.facing : p.bestSwell;
+}
 /* Each returns 0..10. Kept separate + transparent so you can see WHY. */
 
-function windQuality(windDir, windSpeed, facing) {
-  const offshore = (facing + 180) % 360;
+function windQuality(windDir, windSpeed, offshore) {
   const off = angleDiff(windDir, offshore);          // 0 = pure offshore
   let score;
   if (off <= 50) score = 10 - off / 50 * 1.5;
@@ -345,8 +364,8 @@ function sizeQuality(h, b) {
   return clamp(5 - (h - b.maxH) * 2, 0, 5);            // oversized / closing out
 }
 
-function dirQuality(swellDir, facing) {
-  const off = angleDiff(swellDir, facing);            // 0 = straight in
+function dirQuality(swellDir, bestSwell) {
+  const off = angleDiff(swellDir, bestSwell);         // 0 = the spot's best swell angle
   if (off <= 45) return 10 - off / 45 * 1.5;          // 10 -> 8.5
   if (off <= 90) return 8.5 - (off - 45) / 45 * 3;    // 8.5 -> 5.5
   return clamp(5.5 - (off - 90) / 45 * 3, 1, 5.5);    // refraction/wrap energy
@@ -362,10 +381,10 @@ function periodQuality(p) {
 /* Combine into a single 0..10 score + the reason it's that score. */
 function rate(b, m) {
   // m = { swellH, swellDir, swellPer, windDir, windSpd, gust }
-  const wind   = windQuality(m.windDir, m.windSpd, b.facing);
+  const wind   = windQuality(m.windDir, m.windSpd, offshoreOf(b));
   const size   = sizeQuality(m.swellH, b);
   const period = periodQuality(m.swellPer);
-  const dir    = dirQuality(m.swellDir, b.facing);
+  const dir    = dirQuality(m.swellDir, bestSwellOf(b));
 
   let score = wind * WEIGHTS.wind + size * WEIGHTS.size
             + period * WEIGHTS.period + dir * WEIGHTS.dir;
@@ -443,8 +462,8 @@ function sizeLabel(h, p) {
 }
 
 /* Wind DIRECTION quality relative to the beach (offshore = clean groomer). */
-function windDirComp(windDir, facing) {
-  const off = angleDiff(windDir, (facing + 180) % 360); // 0 = pure offshore
+function windDirComp(windDir, offshore) {
+  const off = angleDiff(windDir, offshore); // 0 = pure offshore
   let text, cls;
   if (off < 50)       { text = 'Offshore';    cls = 'good'; }
   else if (off < 75)  { text = 'Cross-off';   cls = 'good'; }
@@ -483,8 +502,8 @@ function peelComp(swellDir, swellPer, facing) {
 
 /* CLEANNESS — glassy vs choppy, from wind + how much wind-chop rides the swell.
    waveH-swellH approximates the local wind-sea sitting on top of the groundswell. */
-function cleanComp(windDir, windSpeed, facing, waveH, swellH) {
-  const off = angleDiff(windDir, (facing + 180) % 360);
+function cleanComp(windDir, windSpeed, offshore, waveH, swellH) {
+  const off = angleDiff(windDir, offshore);
   const windSea = Math.max(0, waveH - swellH);
   if (windSpeed < 6)                                   return { text: 'Glassy', cls: 'good' };
   if (off < 60 && windSpeed < 12 && windSea < 0.4)     return { text: 'Clean',  cls: 'good' };
@@ -505,18 +524,18 @@ function components(b, h) {
   const p = profileForHour(b, h);
   return {
     size:    sizeLabel(h.swellH, h.swellPer),
-    windDir: windDirComp(h.windDir, p.facing),
+    windDir: windDirComp(h.windDir, offshoreOf(p)),
     windSpd: windSpeedComp(h.windSpd),
     peel:    peelComp(h.swellDir, h.swellPer, p.facing),
-    clean:   cleanComp(h.windDir, h.windSpd, p.facing, h.waveH, h.swellH),
+    clean:   cleanComp(h.windDir, h.windSpd, offshoreOf(p), h.waveH, h.swellH),
     spacing: spacingComp(h.swellPer),
   };
 }
 
 /* Numeric factor scores for the overlap graph. Each axis is 0..10 so it can be
    plotted on the same rating scale, and the aligned score powers the text callout. */
-function windDirectionScore(windDir, facing) {
-  const off = angleDiff(windDir, (facing + 180) % 360);
+function windDirectionScore(windDir, offshore) {
+  const off = angleDiff(windDir, offshore);
   if (off <= 50)  return 10 - off / 50 * 1.5;          // offshore -> cross-off
   if (off <= 75)  return 8.5 - (off - 50) / 25 * 1.5;  // cross-off -> usable
   if (off <= 105) return 7 - (off - 75) / 30 * 1.5;    // cross-shore
@@ -539,8 +558,8 @@ function peelScore(swellDir, swellPer, facing) {
   return swellPer >= 9 ? 7.5 : 5.5;
 }
 
-function cleanScore(windDir, windSpeed, facing, waveH, swellH) {
-  const off = angleDiff(windDir, (facing + 180) % 360);
+function cleanScore(windDir, windSpeed, offshore, waveH, swellH) {
+  const off = angleDiff(windDir, offshore);
   const windSea = Math.max(0, waveH - swellH);
   let score = 9.5;
   score -= clamp((windSpeed - 4) * 0.18, 0, 4);
@@ -560,10 +579,10 @@ function spacingScore(swellPer) {
 function factorScores(b, h) {
   const p = profileForHour(b, h);
   const scores = {
-    wind:    windDirectionScore(h.windDir, p.facing),
+    wind:    windDirectionScore(h.windDir, offshoreOf(p)),
     speed:   windSpeedScore(h.windSpd),
     swell:   peelScore(h.swellDir, h.swellPer, p.facing),
-    surface: cleanScore(h.windDir, h.windSpd, p.facing, h.waveH, h.swellH),
+    surface: cleanScore(h.windDir, h.windSpd, offshoreOf(p), h.waveH, h.swellH),
     spacing: spacingScore(h.swellPer),
     size:    sizeQuality(h.swellH, p),
   };
@@ -1081,7 +1100,7 @@ function ratingPills(h) {
 
 function windSimple(h, b) {
   const p = profileForHour(b, h);
-  const off = angleDiff(h.windDir, (p.facing + 180) % 360);
+  const off = angleDiff(h.windDir, offshoreOf(p));
   let direction;
   if (off < 50) direction = 'offshore';
   else if (off < 75) direction = 'cross-offshore';
@@ -2004,7 +2023,7 @@ function renderDetail(c, b, cur, isToday, day) {
       <div class="detail-sub">Hour by hour</div>
       ${table}
       <div class="detail-meta">
-        <div><b>Faces</b> ${compass(profileForHour(b, cur).facing)} (${Math.round(profileForHour(b, cur).facing)}°) · <b>Offshore</b> ${compass((profileForHour(b, cur).facing + 180) % 360)} ${daylight ? '· ' + daylight : ''}</div>
+        <div><b>Faces</b> ${compass(profileForHour(b, cur).facing)} (${Math.round(profileForHour(b, cur).facing)}°) · <b>Offshore</b> ${compass(offshoreOf(profileForHour(b, cur)))}${profileForHour(b, cur).bestSwell != null ? ` · <b>Best swell</b> ${compass(profileForHour(b, cur).bestSwell)}` : ''} ${daylight ? '· ' + daylight : ''}</div>
         <div class="note">${b.note}</div>
       </div>
       ${renderSpotDayStrip(b)}
