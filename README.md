@@ -57,6 +57,8 @@ Each break has a profile in `app.js` → `BREAKS`:
 | field | meaning |
 |-------|---------|
 | `facing` | compass bearing the beach looks out to sea. Offshore wind = `facing + 180`. |
+| `bestSwell` | *(optional)* bearing the best swell comes from, when it isn't straight onto the beach. Drives the swell-direction score; defaults to `facing`. |
+| `offshore` | *(optional)* bearing the cleanest wind comes from, when it isn't exactly `facing + 180` (e.g. the Cape southeaster). |
 | `minH / idealH / maxH` | swell-height (m) thresholds used by the sort score. |
 | `note` | free-text local knowledge shown when you expand the card. |
 
