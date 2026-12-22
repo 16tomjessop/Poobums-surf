@@ -688,6 +688,7 @@ let STATE = {
   dayIdx: 0,
   expanded: null,
   updated: null,
+  cell: null,        // tapped square in the factor grid: { id, key, time }
   voice: loadVoice(),
   audio: { playing: false, spotIdx: 0, progress: 0 },
 };
@@ -790,7 +791,9 @@ function buildSeries(marine, wind, multiMarine, multiWind) {
       return { ...m, score: r.score, parts: r.parts, bank: r.bank };
     });
 
-    return { break: b, hours, daily: wind[i].daily };
+    const turns = tideTurns(hours);
+    hours.forEach(h => { h.tideState = tideStateAt(h, turns); });
+    return { break: b, hours, turns, daily: wind[i].daily };
   });
 }
 
@@ -814,24 +817,73 @@ function groupDays(series) {
       light.forEach(h => { if (!best || h.score > best.score) best = h; });
 
       // tide extremes within the day
-      const tides = findTides(dayHours);
+      const tides = s.turns.filter(t => t.time.startsWith(date));
       return { break: s.break, dayHours, light, best, tides };
     });
     return { date, di, sunrise, sunset, breaks };
   });
 }
 
-function findTides(hours) {
+/* Forecast times are local strings with no zone, so read them as UTC to get plain
+   minutes that can be compared and shifted without the device's zone creeping in. */
+const toMins = t => Date.parse(`${t}:00Z`) / 60000;
+const fromMins = m => new Date(Math.round(m) * 60000).toISOString().slice(0, 16);
+
+/* Every high and low in the series. The data is hourly, so fit a curve through the
+   three hours around each peak to place the turn between them. */
+function tideTurns(hours) {
   const out = [];
   for (let i = 1; i < hours.length - 1; i++) {
     const a = hours[i - 1].tide, b = hours[i].tide, c = hours[i + 1].tide;
     if (a == null || b == null || c == null) continue;
     // strict on the left so a flat (plateau) peak is marked once, not at every hour
-    if (b > a && b >= c) out.push({ type: 'High', time: hours[i].time, v: b });
-    else if (b < a && b <= c) out.push({ type: 'Low', time: hours[i].time, v: b });
+    const high = b > a && b >= c, low = b < a && b <= c;
+    if (!high && !low) continue;
+    const shift = 0.5 * (a - c) / (a - 2 * b + c);   // hours from the middle sample
+    const mins = toMins(hours[i].time) + shift * 60;
+    out.push({ type: high ? 'High' : 'Low', mins, time: fromMins(mins), v: b - 0.25 * (a - c) * shift });
   }
   return out;
 }
+
+/* Where one hour sits in the tide: at a turn, or high / mid / low and moving.
+   High and low are the top and bottom thirds between the turns either side, so
+   they follow springs and neaps rather than fixed heights. Null without tide data. */
+function tideStateAt(h, turns) {
+  if (h.tide == null || turns.length < 2) return null;
+  const t = toMins(h.time);
+  const n = turns.findIndex(x => x.mins > t);
+  const next = n < 0 ? null : turns[n];
+  const prev = n < 0 ? turns[turns.length - 1] : turns[n - 1] || null;
+  const at = [prev, next].find(x => x && Math.abs(x.mins - t) <= 30);
+  const upcoming = turns.find(x => x.mins > t && x !== at) || null;
+  if (at) {
+    const high = at.type === 'High';
+    return { text: `${at.type} tide`, spoken: `${at.type.toLowerCase()} tide`,
+      arrow: high ? 'H' : 'L', level: high ? 'high' : 'low', at, next: upcoming };
+  }
+  // before the first turn or after the last, borrow the nearest turn of that type
+  const from = prev || turns[1], to = next || turns[turns.length - 2];
+  const rising = next ? next.type === 'High' : prev.type === 'Low';
+  const lo = Math.min(from.v, to.v), hi = Math.max(from.v, to.v);
+  const frac = clamp((h.tide - lo) / ((hi - lo) || 1), 0, 1);
+  const level = frac >= 2 / 3 ? 'high' : frac >= 1 / 3 ? 'mid' : 'low';
+  const move = rising ? 'rising' : 'dropping';
+  return { text: `${level[0].toUpperCase()}${level.slice(1)}, ${move}`, spoken: `${level} tide ${move}`,
+    arrow: rising ? '↑' : '↓', level, at: null, next: upcoming };
+}
+
+const tideText = h => h?.tideState?.text || 'No tide data';
+const tideHeight = v => `${v.toFixed(1).replace(/^-(0\.0)$/, '$1').replace('-', '−')} m`;
+const turnText = t => `${t.type} ${fmtTime(t.time)}`;
+/* "mid and rising, high at 11:42", for running text */
+const tideSentence = h => {
+  const { at, next, level, text } = h.tideState;
+  const now = at ? `${level} at ${fmtTime(at.time)}` : text.toLowerCase().replace(',', ' and');
+  return next ? `${now}, ${at ? 'then ' : ''}${next.type.toLowerCase()} at ${fmtTime(next.time)}` : now;
+};
+/* "Mid, rising · High 11:42": the state plus what it is heading for */
+const tideLine = h => h?.tideState?.next ? `${tideText(h)} · ${turnText(h.tideState.next)}` : tideText(h);
 
 /* nearest hour to "now" in SAST, for the current reading */
 function nowIndex(dayHours) {
@@ -1290,7 +1342,7 @@ function buildReportScript(day = STATE.days[STATE.dayIdx]) {
     const b = c.break, best = c.best;
     const size = sizeLabel(best.swellH, best.swellPer).text;
     const w = windowShort(daylightHours(c, day));
-    return `${spokenSpotName(b.name)}. ${ratingWord(band(best.score).cls)}. ${size}, ${windSimple(best, b)}, ${w}. ${limitingFactor(b, best)}.`;
+    return `${spokenSpotName(b.name)}. ${ratingWord(band(best.score).cls)}. ${size}, ${windSimple(best, b)}, ${w}. ${limitingFactor(b, best)}.${best.tideState ? ` ${best.tideState.spoken} at ${fmtTime(best.time)}.` : ''}`;
   });
   return [intro, ...spots].join(' ');
 }
@@ -1300,7 +1352,7 @@ function audioLine(day = STATE.days[STATE.dayIdx]) {
   const item = q[STATE.audio.spotIdx] || q[0];
   if (!item?.best) return 'Star spots to build your spoken report.';
   const b = item.break, h = item.best;
-  return `${b.name}: ${sizeLabel(h.swellH, h.swellPer).text}, ${windSimple(h, b)}, ${windowShort(daylightHours(item, day))}.`;
+  return `${b.name}: ${sizeLabel(h.swellH, h.swellPer).text}, ${windSimple(h, b)}, ${h.tideState ? `${h.tideState.spoken}, ` : ''}${windowShort(daylightHours(item, day))}.`;
 }
 
 function stopReport() {
@@ -1557,6 +1609,7 @@ function answerAsk(p) {
       <div class="ask-card ${v.cls}">
         <div class="ask-verdict"><b>${v.yn}</b> — ${esc(spotPhrase)} is ${v.lead} ${esc(when)}${why}.</div>
         <div class="ask-detail">${esc(size)} · ${esc(read.wind)} · ${esc(read.swell)}</div>
+        <div class="ask-detail">Tide: ${tideLine(h)}</div>
         <div class="ask-peak">Best around ${fmtTime(h.time)} · ${ratingWord(band(h.score).cls)}</div>
         ${top.outOfLight ? `<div class="ask-note">That time's after dark — showing the daylight read instead.</div>` : ''}
         <button class="ask-view" type="button" data-ask-day="${p.dayIdx}" data-ask-spot="${esc(b.id)}">View ${fmtDay(day.date)} forecast →</button>
@@ -1696,6 +1749,7 @@ function renderHomeRead(cards, day) {
         <div><span>Best window</span><b>${windowShort(daylightHours(top, day))}</b></div>
         <div><span>Wind</span><b>${read.wind}</b></div>
         <div><span>Swell</span><b>${read.swell}</b></div>
+        <div><span>Tide at ${fmtTime(h.time)}</span><b>${tideLine(h)}</b></div>
         <div><span>Model agreement</span><b class="${h.conf?.cls || ''}">${confText(h)}</b></div>
       </div>
     </section>`;
@@ -1720,6 +1774,11 @@ function renderSpotOverview(c, b, cur, day, tide) {
   const hours = c.dayHours || [];
   const slotWindows = [[4, 6], [6, 8], [8, 10], [10, 12], [12, 14], [14, 16], [16, 18]];
   const slots = [];
+  // a turn inside the two hours is the useful bit, otherwise how it starts out
+  const slotTide = (start, end, h) => {
+    const turn = c.tides.find(t => { const hr = +t.time.slice(11, 13); return hr >= start && hr < end; });
+    return turn ? `${turn.type} tide at ${fmtTime(turn.time)}` : tideText(h);
+  };
   const isToday = fmtDay(day.date) === 'Today';
   const curHour = cur ? +cur.time.slice(11, 13) : null;
   slotWindows.forEach(([start, end]) => {
@@ -1745,6 +1804,7 @@ function renderSpotOverview(c, b, cur, day, tide) {
           <b>${ratingWord(band(displayScore).cls)}${isNow ? '<small class="slot-now">Now</small>' : ''}</b>
           <span><strong>Wind:</strong> ${slotRead.wind}</span>
           <span><strong>Swell:</strong> ${slotRead.swell}</span>
+          <span><strong>Tide:</strong> ${slotTide(start, end, isNow ? cur : first)}</span>
         </div>
       </article>`);
   });
@@ -1755,7 +1815,7 @@ function renderSpotOverview(c, b, cur, day, tide) {
     <section class="quick-read">
       <span>Quick overview</span>
       <h3>${ratingWord(bnd.cls)}: ${co.size.text} with ${read.wind} wind.</h3>
-      <p>${windowShort(daylightHours(c, day))}. Swell is ${read.swell}, with ${co.clean.text.toLowerCase()} surface.</p>
+      <p>${windowShort(daylightHours(c, day))}. Swell is ${read.swell}, with ${co.clean.text.toLowerCase()} surface.${cur.tideState ? ` The tide is ${tideSentence(cur)}.` : ''}</p>
       ${renderBoardCall(b, cur, day)}
       ${ratingPills(cur)}
       ${confBadge(cur)}
@@ -1796,7 +1856,7 @@ function renderSpotDayStrip(b) {
               data-spot-day="${i}" data-spot-id="${esc(b.id)}">
               <span>${fmtDay(day.date)} ${day.date.slice(8)}/${day.date.slice(5, 7)}</span>
               <b>${ratingWord(bnd.cls)}</b>
-              <em>${sizeLabel(best.swellH, best.swellPer).text} · ${windowShort(daylightHours(card, day))}</em>
+              <em>${sizeLabel(best.swellH, best.swellPer).text} · ${windowShort(daylightHours(card, day))}${best.tideState ? ` · ${best.tideState.spoken}` : ''}</em>
             </button>`;
         }).join('')}
       </div>
@@ -1885,6 +1945,7 @@ function renderBreaks() {
             ${compChip('Swell', co.peel)}
             ${compChip('Surface', co.clean)}
             ${compChip('Spacing', co.spacing)}
+            ${compChip('Tide', { text: tideLine(cur), cls: 'tide' })}
           </div>
         </div>
         <div class="card-side">
@@ -1905,7 +1966,7 @@ function renderBreaks() {
     const oc = cards.find(c => c.break.id === STATE.expanded);
     if (oc) {
       const ocur = isToday ? oc.dayHours[nowIndex(oc.dayHours)] : oc.best;
-      if (ocur) STAT_DETAIL = { id: oc.break.id, hours: daylightHours(oc, day), cur: ocur, isToday };
+      if (ocur) STAT_DETAIL = { id: oc.break.id, hours: daylightHours(oc, day), cur: ocur, isToday, card: oc };
     }
   }
 
@@ -1936,6 +1997,19 @@ function renderBreaks() {
       wrap.dataset.open = key;
       btn.classList.add('active');
       wrap.innerHTML = metricGraph(STAT_DETAIL.hours, key, STAT_DETAIL.cur, STAT_DETAIL.isToday);
+    });
+    // tap a square in the factor grid → show its numbers, tap again to clear
+    const cells = card.querySelectorAll('[data-cell]');
+    cells.forEach(btn => btn.onclick = () => {
+      if (STAT_DETAIL?.id !== id) return;
+      const { cell: key, time } = btn.dataset;
+      const again = btn.getAttribute('aria-pressed') === 'true';
+      cells.forEach(x => x.setAttribute('aria-pressed', 'false'));
+      btn.setAttribute('aria-pressed', String(!again));
+      STATE.cell = again ? null : { id, key, time };
+      const { card: c } = STAT_DETAIL;
+      card.querySelector('[data-cell-read]').innerHTML = again ? CELL_HINT
+        : cellReadout(c.break, c.dayHours.find(h => h.time === time), key);
     });
     // let the cam link open in a new tab without toggling the card
     const cam = card.querySelector('[data-cam]');
@@ -1978,7 +2052,7 @@ function renderDetail(c, b, cur, isToday, day) {
       ${stat('Wind', `${compass(cur.windDir)} ${Math.round(cur.windSpd)} km/h`, 'windSpd')}
       ${stat('Gusts', `${Math.round(cur.gust)} km/h`, 'gust')}
       ${stat('Water', cur.waterTemp != null ? `${Math.round(cur.waterTemp)}°C` : '—', cur.waterTemp != null ? 'waterTemp' : null)}
-      ${stat('Tide now', cur.tide != null ? `${cur.tide.toFixed(1)} m` : '—', cur.tide != null ? 'tide' : null)}
+      ${stat(isToday ? 'Tide now' : `Tide ${fmtTime(cur.time)}`, cur.tide != null ? `${tideHeight(cur.tide)}${cur.tideState ? `<small>${cur.tideState.text}</small>` : ''}` : '—', cur.tide != null ? 'tide' : null)}
       ${stat('Window', windowShort(daylightHours(c, day)))}
     </div>
     <div class="stat-hint">Tap any value above to see how it changes through the day.</div>
@@ -2005,6 +2079,7 @@ function renderDetail(c, b, cur, isToday, day) {
           ${trow('Swell', 'peel')}
           ${trow('Surface', 'clean')}
           ${trow('Spacing', 'spacing')}
+          <tr><td class="rl">Tide</td>${thours.map(h => `<td>${tideText(h)}</td>`).join('')}</tr>
         </tbody>
       </table>
     </div>`;
@@ -2128,7 +2203,9 @@ function qualityGraph(c, b, day, cur, isToday) {
   if (hours.length < 3) return '';
 
   const N = hours.length;
-  const W = 760, H = 245, padL = 72, padR = 18, padTop = 18, padBot = 34;
+  const hasTide = hours.every(h => h.tide != null);
+  const tideH = hasTide ? 40 : 0;            // tide strip under the ratings
+  const W = 760, H = 245 + tideH, padL = 72, padR = 18, padTop = 18, padBot = 34 + tideH;
   const plotW = W - padL - padR;
   const plotH = H - padTop - padBot;
   const x = i => padL + (N === 1 ? plotW / 2 : i / (N - 1) * plotW);
@@ -2187,6 +2264,18 @@ function qualityGraph(c, b, day, cur, isToday) {
     }
   }
 
+  // Tide has no good or bad, so it gets its own strip instead of a rating line.
+  let tideStrip = '';
+  if (hasTide) {
+    const vals = hours.map(h => h.tide);
+    const lo = Math.min(...vals), span = (Math.max(...vals) - lo) || 1;
+    const bot = H - 30, top = H - padBot + 10;
+    const pts = hours.map((h, i) => `${x(i).toFixed(1)},${(bot - 3 - (h.tide - lo) / span * (bot - top - 3)).toFixed(1)}`).join(' ');
+    tideStrip = `<polygon points="${padL},${bot} ${pts} ${W - padR},${bot}" class="tide-area"/>
+      <polyline points="${pts}" class="tide-line q-tide"/>
+      <text x="${padL - 8}" y="${(top + bot) / 2 + 4}" class="q-ylabel" text-anchor="end">Tide</text>`;
+  }
+
   const legend = series.map(s =>
     `<span class="q-legend-item"><i style="background:${s.colour}"></i>${s.label}</span>`
   ).join('');
@@ -2198,7 +2287,7 @@ function qualityGraph(c, b, day, cur, isToday) {
       ${bandRects}${ticks}${yAxis}
       <line x1="${padL}" y1="${padTop}" x2="${padL}" y2="${H - padBot}" class="q-axis"/>
       <line x1="${padL}" y1="${H - padBot}" x2="${W - padR}" y2="${H - padBot}" class="q-axis"/>
-      ${lines}${nowM}
+      ${lines}${tideStrip}${nowM}
     </svg>
     <div class="q-legend">${legend}</div>
     <div class="go-legend">Use the lines to see which factor is helping or spoiling each hour.</div>`;
@@ -2283,28 +2372,61 @@ function factorMatrix(c, b, day) {
     return 'poor';
   };
   const N = hours.length;
-  const rows = [
-    { label: 'Wind',    cells: scores.map(x => heatClass(x.wind)) },
-    { label: 'Speed',   cells: scores.map(x => heatClass(x.speed)) },
-    { label: 'Swell',   cells: scores.map(x => heatClass(x.swell)) },
-    { label: 'Surface', cells: scores.map(x => heatClass(x.surface)) },
-    { label: 'Spacing', cells: scores.map(x => heatClass(x.spacing)) },
-    { label: 'Size',    cells: scores.map(x => heatClass(x.size)) },
-  ];
+  const rows = Object.entries(FACTOR_LABELS).map(([key, label]) => ({ key, label }));
+  const cell = (key, label, h, sc) => {
+    const picked = STATE.cell?.id === b.id && STATE.cell.key === key && STATE.cell.time === h.time;
+    const tide = key === 'tide';
+    const cls = tide ? `tide ${h.tideState?.level || ''}` : heatClass(sc[key]);
+    return `<button type="button" class="gm-cell ${cls}" data-cell="${key}" data-time="${h.time}"
+      aria-pressed="${picked}" aria-label="${label} ${fmtTime(h.time)}, ${tide ? tideText(h) : cls}">${tide ? h.tideState?.arrow || '' : ''}</button>`;
+  };
   const head = hours.map(h => `<div class="gm-h">${+h.time.slice(11, 13)}</div>`).join('');
   const body = rows.map(r =>
     `<div class="gm-label">${r.label}</div>` +
-    r.cells.map(cls => `<div class="gm-cell ${cls} ${r.tall ? 'tall' : ''}"></div>`).join('')
+    hours.map((h, i) => cell(r.key, r.label, h, scores[i])).join('')
   ).join('');
+  const pickedHour = STATE.cell?.id === b.id && hours.find(h => h.time === STATE.cell.time);
   return `
     <div class="detail-sub">Factor by factor</div>
     <div class="go-matrix-wrap">
-      <div class="go-matrix" style="grid-template-columns:58px repeat(${N},minmax(20px,1fr))">
+      <div class="go-matrix" style="grid-template-columns:58px repeat(${N},minmax(26px,1fr))">
         <div class="gm-corner"></div>${head}
         ${body}
       </div>
     </div>
-    <div class="go-legend"><span class="lg best"></span>best <span class="lg good"></span>good <span class="lg ok"></span>ok <span class="lg watch"></span>watch <span class="lg poor"></span>poor — scan down a column to see what's limiting it.</div>`;
+    <div class="gm-read" data-cell-read aria-live="polite">${pickedHour ? cellReadout(b, pickedHour, STATE.cell.key) : CELL_HINT}</div>
+    <div class="go-legend"><span class="lg best"></span>best <span class="lg good"></span>good <span class="lg ok"></span>ok <span class="lg watch"></span>watch <span class="lg poor"></span>poor <span class="lg-note">Scan down a column to see what's limiting it. Tide isn't rated: darker blue is higher water, arrows show which way it's moving.</span></div>`;
+}
+
+const FACTOR_LABELS = { wind: 'Wind', speed: 'Speed', swell: 'Swell', surface: 'Surface',
+  spacing: 'Spacing', size: 'Size', tide: 'Tide' };
+const CELL_HINT = 'Tap any square to see its numbers.';
+
+/* The numbers behind one square of the factor grid. */
+function cellReadout(b, h, key) {
+  const p = profileForHour(b, h), co = components(b, h);
+  const offshore = offshoreOf(p);
+  const deg = v => `${compass(v)} ${Math.round(v) % 360}°`;
+  const kmh = v => `${Math.round(v)} km/h`;
+  const read = {
+    wind:    () => [deg(h.windDir), co.windDir.text,
+      `${Math.round(angleDiff(h.windDir, offshore))}° away from straight offshore (${deg(offshore)})`],
+    speed:   () => [kmh(h.windSpd), co.windSpd.text.split(' · ')[0], `Gusting ${kmh(h.gust)}`],
+    swell:   () => [deg(h.swellDir), co.peel.text,
+      `${Math.round(angleDiff(h.swellDir, p.facing))}° off straight onto the beach, ${h.swellPer.toFixed(1)} s period`],
+    surface: () => [`${Math.max(0, h.waveH - h.swellH).toFixed(1)} m wind chop`, co.clean.text,
+      `Wind ${deg(h.windDir)} at ${kmh(h.windSpd)}`],
+    spacing: () => [`${h.swellPer.toFixed(1)} s`, co.spacing.text, 'Time between waves'],
+    size:    () => [`${h.swellH.toFixed(1)} m swell`, co.size.text,
+      `About ${faceHeight(h.swellH, h.swellPer).toFixed(1)} m wave faces`],
+    tide:    () => h.tide == null ? ['—', 'No tide data', ''] : [tideHeight(h.tide), tideText(h),
+      [h.tideState?.at, h.tideState?.next].filter(Boolean)
+        .map(t => `${turnText(t)} (${tideHeight(t.v)})`).join(', then ')],
+  }[key];
+  const [value, word, note] = read();
+  const score = key === 'tide' ? '' : ` · ${factorScores(b, h)[key].toFixed(1)}/10`;
+  return `<span class="gm-read-k">${FACTOR_LABELS[key]} at ${fmtTime(h.time)}${score}</span>
+    <b>${value} <em>${word}</em></b><span>${note}</span>`;
 }
 
 /* Live cam (Ocean Eye). The feed is login-gated and browsers block the login from
@@ -2326,12 +2448,12 @@ function tideGraph(c, cur, isToday) {
   const vals = hrs.map(h => h.tide);
   const min = Math.min(...vals), max = Math.max(...vals);
   const span = (max - min) || 1;
-  const W = 700, H = 130, pad = 18, padTop = 22;
+  const W = 700, H = 150, pad = 18, padTop = 22, padBot = 38;
   const X = i => pad + i / (hrs.length - 1) * (W - 2 * pad);
-  const Y = v => padTop + (1 - (v - min) / span) * (H - padTop - pad);
+  const Y = v => padTop + (1 - (v - min) / span) * (H - padTop - padBot);
 
   const line = hrs.map((h, i) => `${X(i).toFixed(1)},${Y(h.tide).toFixed(1)}`).join(' ');
-  const area = `${pad},${H - pad} ${line} ${(W - pad).toFixed(1)},${H - pad}`;
+  const area = `${pad},${H - padBot} ${line} ${(W - pad).toFixed(1)},${H - padBot}`;
 
   // hour ticks every 6h
   const ticks = hrs.map((h, i) => ({ h, i }))
@@ -2346,12 +2468,12 @@ function tideGraph(c, cur, isToday) {
 
   // high/low markers, now with the height in metres
   const marks = c.tides.map(t => {
-    const i = hrs.findIndex(h => h.time === t.time);
-    if (i < 0) return '';
+    const i = clamp((t.mins - toMins(hrs[0].time)) / 60, 0, hrs.length - 1);
+    const lx = clamp(X(i), 62, W - 62);   // keep labels near midnight inside the frame
     const yv = Y(t.v), high = t.type === 'High';
     const ly = high ? yv - 10 : yv + 18;
     return `<circle cx="${X(i).toFixed(1)}" cy="${yv.toFixed(1)}" r="4" class="tide-pt"/>
-      <text x="${X(i).toFixed(1)}" y="${ly.toFixed(1)}" class="tide-lbl" text-anchor="middle">${high ? 'H' : 'L'} ${t.v.toFixed(1)}m · ${fmtTime(t.time)}</text>`;
+      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="tide-lbl" text-anchor="middle">${high ? 'H' : 'L'} ${t.v.toFixed(1)}m · ${fmtTime(t.time)}</text>`;
   }).join('');
 
   // now line
@@ -2360,12 +2482,13 @@ function tideGraph(c, cur, isToday) {
     const ni = hrs.findIndex(h => h.time === cur.time);
     if (ni >= 0) {
       const nx = X(ni).toFixed(1);
-      nowM = `<line x1="${nx}" y1="${padTop - 6}" x2="${nx}" y2="${H - pad}" class="tide-now"/>
+      nowM = `<line x1="${nx}" y1="${padTop - 6}" x2="${nx}" y2="${H - padBot}" class="tide-now"/>
         <circle cx="${nx}" cy="${Y(hrs[ni].tide).toFixed(1)}" r="3.5" class="tide-nowpt"/>`;
     }
   }
 
-  return `<svg class="tide-svg" viewBox="0 0 ${W} ${H}">
+  const times = c.tides.map(t => `<span>${turnText(t)}</span>`).join('');
+  return `<div class="tide-times">${times}</div><svg class="tide-svg" viewBox="0 0 ${W} ${H}">
     <polyline points="${area}" class="tide-area"/>
     <polyline points="${line}" class="tide-line"/>
     ${nowM}${marks}${ticks}${axis}
