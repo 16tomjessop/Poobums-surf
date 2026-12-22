@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1622" />
+  <meta name="theme-color" content="#f8f6ef" />
   <meta name="apple-mobile-web-app-title" content="Surf Journal" />
   <meta name="application-name" content="Surf Journal" />
   <title>Surf Journal</title>
@@ -32,11 +32,11 @@
   <section id="ask" class="ask" aria-label="Ask about the surf">
     <form id="askForm" class="ask-form" autocomplete="off">
       <input id="askInput" class="ask-input" type="text" enterkeyhint="search"
-             placeholder="Ask: is it good at Scottburgh tomorrow morning?" aria-label="Ask about the surf" />
+             placeholder="Ask about a spot and a day" aria-label="Ask about the surf" />
       <button class="ask-clear" id="askClear" type="button" hidden>Clear</button>
       <button class="ask-submit" type="submit">Ask</button>
     </form>
-    <div class="ask-egs">
+    <div class="ask-egs" id="askExamples" hidden>
       <button type="button" class="ask-eg">Is it good at Scottburgh tomorrow morning?</button>
       <button type="button" class="ask-eg">How's North Beach Saturday afternoon?</button>
       <button type="button" class="ask-eg">Scottburgh or North Beach at dawn Friday?</button>

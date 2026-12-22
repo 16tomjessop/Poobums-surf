@@ -687,6 +687,7 @@ let STATE = {
   days: [],
   dayIdx: 0,
   expanded: null,
+  reorder: false,    // Home is showing its move up / down arrows
   updated: null,
   cell: null,        // tapped square in the factor grid: { id, key, time }
   voice: loadVoice(),
@@ -907,8 +908,6 @@ function shiftTime(t, mins) {
   return d.toTimeString().slice(0, 5);
 }
 /* one coloured condition chip: green/orange/red by its own quality */
-const compChip = (label, x) =>
-  `<div class="comp ${x.cls}"><span class="ck">${label}</span><span class="cv">${x.text}</span></div>`;
 const fmtDay = date => {
   const d = new Date(date + 'T00:00:00');
   const today = new Date(); today.setHours(0,0,0,0);
@@ -1408,7 +1407,7 @@ function renderAudioPlayer(cards, day) {
         <span>Read the report</span>
         <button class="audio-play" id="playReportBtn" type="button">${playing ? 'Pause' : 'Play'}</button>
       </div>
-      <b class="now-reading">Now reading: ${audioLine(day)}</b>
+      <b class="now-reading">${playing ? 'Now reading' : 'First up'}: ${audioLine(day)}</b>
       <div class="waveform" style="--progress:${pct}%"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <ol class="audio-queue">${items}</ol>
     </section>`;
@@ -1627,7 +1626,9 @@ function runAsk(raw) {
   if (view) view.onclick = () => {
     STATE.dayIdx = +view.dataset.askDay;
     STATE.expanded = view.dataset.askSpot;
-    if (!PREFS.favs.includes(view.dataset.askSpot) && PREFS.view !== 'spots') { PREFS.view = 'spots'; savePrefs(); }
+    if (!PREFS.favs.includes(view.dataset.askSpot)) PREFS.view = 'spots';
+    if (PREFS.view === 'spots') { PREFS.spotSearch = ''; PREFS.regionFilter = 'all'; }   // so the spot is in the list
+    savePrefs();
     render();
     const card = document.querySelector(`.break-card[data-id="${CSS.escape(view.dataset.askSpot)}"]`);
     if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1647,6 +1648,7 @@ function setupAsk() {
   const ask = () => { runAsk(input.value); syncClear(); };
   form.onsubmit = e => { e.preventDefault(); ask(); };
   input.oninput = syncClear;
+  input.onfocus = () => { $('#askExamples').hidden = false; };
   if (clear) clear.onclick = () => {
     input.value = '';
     runAsk('');
@@ -1674,6 +1676,7 @@ function renderViewTabs() {
     btn.onclick = () => {
       PREFS.view = btn.dataset.view;
       STATE.expanded = null;
+      STATE.reorder = false;
       savePrefs();
       render();
     };
@@ -1697,22 +1700,27 @@ function renderControls() {
   const search = $('#spotSearch');
   if (search) search.oninput = () => {
     PREFS.spotSearch = search.value;
+    STATE.expanded = null;   // close the open spot so the results show
     savePrefs();
     renderBreaks();
   };
   const regionFilter = $('#regionFilter');
   if (regionFilter) regionFilter.onchange = () => {
     PREFS.regionFilter = regionFilter.value;
+    STATE.expanded = null;   // close the open spot so the results show
     savePrefs();
     renderBreaks();
   };
 }
 
+/* Swap a favourite with the one shown next to it on Home. Other spots can sit
+   between the two in the saved order, so step through the favourites only. */
 function moveBreak(id, dir) {
-  const i = PREFS.order.indexOf(id);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= PREFS.order.length) return;
-  [PREFS.order[i], PREFS.order[j]] = [PREFS.order[j], PREFS.order[i]];
+  const shown = PREFS.order.filter(x => PREFS.favs.includes(x));
+  const other = shown[shown.indexOf(id) + dir];
+  if (!other) return;
+  const i = PREFS.order.indexOf(id), j = PREFS.order.indexOf(other);
+  [PREFS.order[i], PREFS.order[j]] = [other, id];
   savePrefs(); render();
 }
 
@@ -1734,21 +1742,20 @@ function renderHomeRead(cards, day) {
   const h = top.best;
   const b = top.break;
   const read = surfSummary(h, b);
+  const light = daylightHours(top, day);
+  const hasWindow = goWindow(light).kind !== 'none';
   return `
     <section class="home-read">
       <span class="eyebrow">Daily surf read · ${fmtDay(day.date)} ${day.date.slice(8)}/${day.date.slice(5, 7)}</span>
       <h2>${surfHeadline(top, day)}</h2>
-      <p>${phrase('summary', {
+      <p>${hasWindow ? phrase('summary', {
         spot: b.name,
-        window: windowShort(daylightHours(top, day)).toLowerCase(),
+        window: windowShort(light).toLowerCase(),
         wind: read.wind,
         swell: read.swell,
-      }, `${b.id}|${day?.date || ''}`)}</p>
+      }, `${b.id}|${day?.date || ''}`) : `No good window. Wind is ${read.wind}; swell is ${read.swell}.`}</p>
       ${renderBoardCall(b, h, day)}
       <div class="today-strip">
-        <div><span>Best window</span><b>${windowShort(daylightHours(top, day))}</b></div>
-        <div><span>Wind</span><b>${read.wind}</b></div>
-        <div><span>Swell</span><b>${read.swell}</b></div>
         <div><span>Tide at ${fmtTime(h.time)}</span><b>${tideLine(h)}</b></div>
         <div><span>Model agreement</span><b class="${h.conf?.cls || ''}">${confText(h)}</b></div>
       </div>
@@ -1791,11 +1798,7 @@ function renderSpotOverview(c, b, cur, day, tide) {
     const first = block[0];
     const isNow = isToday && curHour >= start && curHour < end;
     const displayScore = isNow ? cur.score : avg;
-    const cls = displayScore >= 8.5 ? 'best'
-      : displayScore >= 7 ? 'good'
-      : displayScore >= 5.5 ? 'ok'
-      : displayScore >= 4 ? 'watch'
-      : 'poor';
+    const cls = heatClass(displayScore);
     const slotRead = surfSummary(isNow ? cur : first, b);
     slots.push(`
       <article class="slot ${cls} ${isNow ? 'now' : ''}">
@@ -1863,12 +1866,46 @@ function renderSpotDayStrip(b) {
     </section>`;
 }
 
+/* One spot as a row: what it's doing, a bar per daylight hour, and its window. */
+function renderSpotRow(c, cur, day, { isToday, fav, expanded, reorder, first, last }) {
+  const b = c.break;
+  const light = daylightHours(c, day);
+  return `
+    <article class="break-card ${expanded ? 'open' : ''}" data-id="${b.id}">
+      <div class="card-head">
+        <button class="fav ${fav ? 'on' : ''}" data-fav aria-pressed="${fav}" aria-label="Save ${esc(b.name)} to Home">${fav ? '★' : '☆'}</button>
+        <div class="card-main">
+          <div class="bname">
+            <button class="spot-open" type="button" aria-expanded="${expanded}">${esc(b.name)}</button>
+            ${b.camStatus ? `<span class="cam-status ${b.camStatus === 'Online' ? 'online' : 'repair'}">${esc(b.camStatus)}</span>` : ''}
+            ${b.oceanEye ? `<a class="cam-ico" data-cam href="https://oceaneye.co.za/spots/${b.oceanEye}/" target="_blank" rel="noopener" title="Live cam (Ocean Eye)" aria-label="Live cam">📹</a>` : ''}
+          </div>
+          <div class="spot-line">${sizeLabel(cur.swellH, cur.swellPer).text}, ${windSimple(cur, b)}</div>
+          <div class="spot-line">${tideLine(cur)}</div>
+        </div>
+        ${reorder ? `<div class="reorder">
+          <button class="rbtn" data-move="up" aria-label="Move ${esc(b.name)} up" ${first ? 'disabled' : ''}>▲</button>
+          <button class="rbtn" data-move="down" aria-label="Move ${esc(b.name)} down" ${last ? 'disabled' : ''}>▼</button>
+        </div>` : `<div class="card-side">
+          ${hourBars(light, isToday ? cur.time : null)}
+          <span class="spot-window">${windowShort(light)}</span>
+        </div>`}
+      </div>
+      ${expanded ? renderDetail(c, b, cur, isToday, day) : ''}
+    </article>`;
+}
+
+/* A bar per daylight hour: taller and greener is better surf. */
+function hourBars(hours, nowTime) {
+  return `<div class="hour-bars" aria-hidden="true">${hours.map(h =>
+    `<i class="${heatClass(h.score)}${h.time === nowTime ? ' now' : ''}" style="height:${Math.round(clamp(h.score, 1, 10) * 10)}%"></i>`).join('')}</div>`;
+}
+
 function renderBreaks() {
   const day = STATE.days[STATE.dayIdx];
   const list = $('#breakList');
   const isToday = fmtDay(day.date) === 'Today';
   const isHome = PREFS.view !== 'spots';
-  const showReorder = !isHome;
 
   // Home uses the user's saved order and keeps its daily read scoped to favourites.
   const byId = Object.fromEntries(day.breaks.map(c => [c.break.id, c]));
@@ -1886,10 +1923,6 @@ function renderBreaks() {
       return regionOk && (!q || haystack.includes(q));
     });
   }
-  if (STATE.expanded) {
-    const selected = orderedCards.find(c => c.break.id === STATE.expanded);
-    if (selected && (!isHome || isFav(selected.break.id))) cards = [selected, ...cards.filter(c => c.break.id !== STATE.expanded)];
-  }
   const readPool = isHome ? cards : day.breaks;
   const recommendedCards = [...readPool]
     .filter(c => c?.best)
@@ -1898,12 +1931,12 @@ function renderBreaks() {
   if (!cards.length) {
     list.innerHTML = isHome ? `
       ${renderHomeRead(recommendedCards, day)}
-      ${renderAudioPlayer([], day)}
       <section class="empty-state">
         <h2>Your Home is ready</h2>
         <p>Star spots from All Spots and they will live here.</p>
         <button class="cam-btn primary" id="showAllSpots" type="button">Browse all spots</button>
-      </section>` : `
+      </section>
+      ${renderAudioPlayer([], day)}` : `
       <section class="empty-state">
         <h2>No spots found</h2>
         <p>Try a different search or region.</p>
@@ -1913,52 +1946,34 @@ function renderBreaks() {
     return;
   }
 
-  const intro = isHome ? renderHomeRead(recommendedCards, day) + renderAudioPlayer(cards, day) : '';
-  list.innerHTML = intro + cards.map(c => {
-    const b = c.break;
-    // current reading if today, otherwise the day's best window
-    const cur = isToday ? c.dayHours[nowIndex(c.dayHours)] : c.best;
+  // current reading if today, otherwise the day's best window
+  const reading = c => isToday ? c.dayHours[nowIndex(c.dayHours)] : c.best;
+  const row = (c, i, all) => {
+    const cur = reading(c);
     if (!cur) return '';
-    const bnd = band(cur.score);
-    const co = components(b, cur);
-    const bestTxt = windowShort(daylightHours(c, day));
-    const expanded = STATE.expanded === b.id;
-    const readLabel = isToday ? `Now ${fmtTime(cur.time)}` : `Best ${fmtTime(cur.time)}`;
-    const windLabel = isToday ? 'Now wind' : 'Best wind';
-
-    return `
-    <article class="break-card ${expanded ? 'open' : ''}" data-id="${b.id}">
-      <div class="card-head">
-        <div class="card-main">
-          <div class="bname">
-            <button class="fav ${isFav(b.id) ? 'on' : ''}" data-fav aria-label="Pin to top">${isFav(b.id) ? '★' : '☆'}</button>
-            <span class="spot-title">${b.name}</span> <span class="region">${b.region}</span>
-            ${b.camStatus ? `<span class="cam-status ${b.camStatus === 'Online' ? 'online' : 'repair'}">${esc(b.camStatus)}</span>` : ''}
-            ${b.oceanEye ? `<a class="cam-ico" data-cam href="https://oceaneye.co.za/spots/${b.oceanEye}/" target="_blank" rel="noopener" title="Live cam (Ocean Eye)" aria-label="Live cam">📹</a>` : ''}
-          </div>
-          <div class="swell-line">${readLabel} · Wind: ${surfSummary(cur, b).wind} · Swell: ${surfSummary(cur, b).swell}</div>
-          ${ratingPills(cur)}
-          <div class="comp-grid">
-            ${compChip('Size', co.size)}
-            ${compChip(windLabel, co.windDir)}
-            ${compChip('Speed', co.windSpd)}
-            ${compChip('Swell', co.peel)}
-            ${compChip('Surface', co.clean)}
-            ${compChip('Spacing', co.spacing)}
-            ${compChip('Tide', { text: tideLine(cur), cls: 'tide' })}
-          </div>
-        </div>
-        <div class="card-side">
-          ${showReorder ? `<div class="reorder">
-              <button class="rbtn" data-move="up" aria-label="Move up">▲</button>
-              <button class="rbtn" data-move="down" aria-label="Move down">▼</button>
-            </div>` : `<span class="best">${bestTxt}</span>`}
-          <span class="chev">${expanded ? '▴' : '▾'}</span>
-        </div>
+    return renderSpotRow(c, cur, day, {
+      isToday, fav: isFav(c.break.id), expanded: STATE.expanded === c.break.id,
+      reorder: isHome && STATE.reorder, first: i === 0, last: i === all.length - 1,
+    });
+  };
+  const when = isToday && reading(cards[0]) ? `Now, ${fmtTime(reading(cards[0]).time)}` : 'At each best hour';
+  if (isHome) {
+    list.innerHTML = `
+      ${renderHomeRead(recommendedCards, day)}
+      <div class="spots-head">
+        <h2>Your spots</h2><span>${when}</span>
+        ${cards.length > 1 ? `<button class="tool-btn" id="reorderBtn" type="button">${STATE.reorder ? 'Done' : 'Reorder'}</button>` : ''}
       </div>
-      ${expanded ? renderDetail(c, b, cur, isToday, day) : ''}
-    </article>`;
-  }).join('');
+      <div class="spot-rows">${cards.map(row).join('')}</div>
+      ${renderAudioPlayer(cards, day)}`;
+  } else {
+    const regions = [...new Set(cards.map(c => c.break.region))];
+    list.innerHTML = regions.map((region, i) => `
+      <div class="spots-head"><h2>${esc(region)}</h2>${i === 0 ? `<span>${when}</span>` : ''}</div>
+      <div class="spot-rows">${cards.filter(c => c.break.region === region).map(row).join('')}</div>`).join('');
+  }
+  const reorderBtn = $('#reorderBtn');
+  if (reorderBtn) reorderBtn.onclick = () => { STATE.reorder = !STATE.reorder; renderBreaks(); };
 
   // stash the open card's day data for the metric-graph taps
   STAT_DETAIL = null;
@@ -1972,9 +1987,15 @@ function renderBreaks() {
 
   list.querySelectorAll('.break-card').forEach(card => {
     const id = card.dataset.id;
-    card.querySelector('.card-head').onclick = () => {
+    card.querySelector('.spot-open').onclick = () => {
+      // keep the tapped row where it is, even when a card above it closes
+      const top = card.getBoundingClientRect().top;
       STATE.expanded = STATE.expanded === id ? null : id;
       render();
+      const again = list.querySelector(`.break-card[data-id="${CSS.escape(id)}"]`);
+      if (!again) return;
+      window.scrollBy(0, again.getBoundingClientRect().top - top);
+      again.querySelector('.spot-open').focus({ preventScroll: true });
     };
     card.querySelectorAll('.rbtn').forEach(btn => btn.onclick = e => {
       e.stopPropagation();
@@ -2128,6 +2149,12 @@ const STAT_METRICS = {
   tide:      { label: 'Tide',            color: '#2d7dd2', fmt: v => `${v.toFixed(1)} m`,         axis: v => v.toFixed(1) },
 };
 
+/* Charts scale with their box, so draw them on a narrower canvas on phones or the
+   labels shrink with it. */
+const WIDE = window.matchMedia('(min-width: 700px)');
+WIDE.addEventListener('change', () => { if (STATE.days.length) renderBreaks(); });
+const chartWidth = wide => WIDE.matches ? wide : 350;
+
 /* Line graph of a single metric across the day's daylight hours. Returns an SVG
    string, drawn on tap of a stat block. Auto-scales the y-axis to the data. */
 function metricGraph(hours, key, cur, isToday) {
@@ -2145,7 +2172,7 @@ function metricGraph(hours, key, cur, isToday) {
   min -= padV; max += padV;
   const span = max - min || 1;
 
-  const W = 700, H = 165, padL = 48, padR = 14, padTop = 26, padBot = 26;
+  const W = chartWidth(700), H = 165, padL = 48, padR = 14, padTop = 26, padBot = 26;
   const plotW = W - padL - padR, plotH = H - padTop - padBot, baseY = padTop + plotH;
   const X = i => padL + (pts.length === 1 ? plotW / 2 : i / (pts.length - 1) * plotW);
   const Y = v => padTop + (1 - (v - min) / span) * plotH;
@@ -2205,7 +2232,7 @@ function qualityGraph(c, b, day, cur, isToday) {
   const N = hours.length;
   const hasTide = hours.every(h => h.tide != null);
   const tideH = hasTide ? 40 : 0;            // tide strip under the ratings
-  const W = 760, H = 245 + tideH, padL = 72, padR = 18, padTop = 18, padBot = 34 + tideH;
+  const W = chartWidth(760), H = 245 + tideH, padL = 72, padR = 18, padTop = 18, padBot = 34 + tideH;
   const plotW = W - padL - padR;
   const plotH = H - padTop - padBot;
   const x = i => padL + (N === 1 ? plotW / 2 : i / (N - 1) * plotW);
@@ -2354,7 +2381,16 @@ function windowShort(hours) {
   const w = goWindow(hours);
   if (w.kind === 'good') return `Good ${w.start}–${w.end}`;
   if (w.kind === 'ok')   return `OK ${w.start}–${w.end}`;
-  return 'Flat / blown';
+  return 'No good window';
+}
+
+/* Colour step for a 0–10 score, shared by the hourly bars, slots and factor grid. */
+function heatClass(score) {
+  if (score >= 8.5) return 'best';
+  if (score >= 7) return 'good';
+  if (score >= 5.5) return 'ok';
+  if (score >= 4) return 'watch';
+  return 'poor';
 }
 
 /* FACTOR BY FACTOR — every indicator stacked on the same hourly timeline so you
@@ -2364,13 +2400,6 @@ function factorMatrix(c, b, day) {
   const hours = daylightHours(c, day);
   if (hours.length < 3) return '';
   const scores = hours.map(h => factorScores(b, h));
-  const heatClass = score => {
-    if (score >= 8.5) return 'best';
-    if (score >= 7) return 'good';
-    if (score >= 5.5) return 'ok';
-    if (score >= 4) return 'watch';
-    return 'poor';
-  };
   const N = hours.length;
   const rows = Object.entries(FACTOR_LABELS).map(([key, label]) => ({ key, label }));
   const cell = (key, label, h, sc) => {
@@ -2448,7 +2477,7 @@ function tideGraph(c, cur, isToday) {
   const vals = hrs.map(h => h.tide);
   const min = Math.min(...vals), max = Math.max(...vals);
   const span = (max - min) || 1;
-  const W = 700, H = 150, pad = 18, padTop = 22, padBot = 38;
+  const W = chartWidth(700), H = 150, pad = 18, padTop = 22, padBot = 38;
   const X = i => pad + i / (hrs.length - 1) * (W - 2 * pad);
   const Y = v => padTop + (1 - (v - min) / span) * (H - padTop - padBot);
 

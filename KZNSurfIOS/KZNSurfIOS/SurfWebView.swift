@@ -17,7 +17,7 @@ struct SurfWebView: UIViewRepresentable {
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.isOpaque = false
-        webView.backgroundColor = UIColor(red: 11.0 / 255.0, green: 22.0 / 255.0, blue: 34.0 / 255.0, alpha: 1.0)
+        webView.backgroundColor = UIColor(red: 248.0 / 255.0, green: 246.0 / 255.0, blue: 239.0 / 255.0, alpha: 1.0)
         webView.scrollView.backgroundColor = webView.backgroundColor
         webView.scrollView.contentInsetAdjustmentBehavior = .never
 
