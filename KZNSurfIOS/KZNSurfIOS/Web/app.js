@@ -1700,12 +1700,14 @@ function renderControls() {
   const search = $('#spotSearch');
   if (search) search.oninput = () => {
     PREFS.spotSearch = search.value;
+    STATE.expanded = null;   // close the open spot so the results show
     savePrefs();
     renderBreaks();
   };
   const regionFilter = $('#regionFilter');
   if (regionFilter) regionFilter.onchange = () => {
     PREFS.regionFilter = regionFilter.value;
+    STATE.expanded = null;   // close the open spot so the results show
     savePrefs();
     renderBreaks();
   };
