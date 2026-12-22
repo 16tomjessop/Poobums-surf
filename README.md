@@ -51,6 +51,11 @@ the list and pick the best window — the **breakdown is the real read**:
   much wind-chop is riding on the swell. (`cleanComp`.)
 - **Spacing** — Long even lines / Decent spacing / Short & shifty / Close & choppy,
   from period. (`spacingComp`.)
+- **Tide** — High / Low at the turn, otherwise high, mid or low and rising or
+  dropping, by thirds of the range between turns. (`tideStateAt`.) Shown for
+  information only; it doesn't change the rating.
+
+Tap any square in the **Factor by factor** grid to see the numbers behind it.
 
 Each break has a profile in `app.js` → `BREAKS`:
 
