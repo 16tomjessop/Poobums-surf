@@ -4,8 +4,8 @@
   "description": "Orientation-tuned surf forecast for Durban & the KZN south coast.",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#0b1622",
-  "theme_color": "#0b1622",
+  "background_color": "#f8f6ef",
+  "theme_color": "#f8f6ef",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
