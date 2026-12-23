@@ -204,7 +204,8 @@ body { padding-bottom: env(safe-area-inset-bottom); max-width: 720px; margin: 0 
 .hr-table th { text-align: left; color: var(--muted); font-size: 9px; text-transform: uppercase;
   letter-spacing: 0.4px; padding: 7px 9px; border-bottom: 1px solid var(--line); }
 .hr-table td { padding: 7px 9px; border-bottom: 1px solid rgba(36,67,92,0.5); font-weight: 700; }
-.hr-table tr:last-child td { border-bottom: 0; }
+.hr-table tbody:last-child tr:last-child td { border-bottom: 0; }
+.hr-table tbody:not(:last-child) tr:last-child td { border-bottom: 3px double var(--line); }
 .hr-table td.t { color: var(--accent); font-weight: 800; }
 .hr-table td.good { color: #166d5b; }
 .hr-table td.avg  { color: #765f14; }
@@ -216,6 +217,18 @@ body { padding-bottom: env(safe-area-inset-bottom); max-width: 720px; margin: 0 
   color: var(--muted); font-weight: 800; text-align: right;
   border-right: 1px solid var(--line); }
 .hr-table.hr-wide thead .rl { color: var(--muted); }
+.hr-table .rl small { font-size: 9px; font-weight: 600; }
+.hr-table.numbers td:not(.rl) { font-size: 13px; font-variant-numeric: tabular-nums; }
+/* phones: stack units and compass points so more hours fit on screen */
+@media (max-width: 699px) {
+  .hr-table.numbers th, .hr-table.numbers td { padding-left: 7px; padding-right: 7px; }
+  .hr-table.hr-wide.numbers td:not(.rl) { white-space: normal; }
+  .hr-table.numbers .rl small { display: block; }
+}
+/* title with the Words / Numbers switch */
+.hr-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 16px 8px; }
+.hr-head .detail-sub { margin: 0; }
+.hr-head .seg-btn { min-height: 38px; padding: 6px 16px; }
 
 /* tide mini-graph */
 .tide-svg { width: 100%; height: auto; display: block; background: var(--card);
@@ -258,6 +271,7 @@ body { padding-bottom: env(safe-area-inset-bottom); max-width: 720px; margin: 0 
 .go-matrix-wrap::-webkit-scrollbar { display: none; }
 .go-matrix { display: grid; gap: 3px; align-items: center; }
 .gm-corner { }
+.gm-gap { grid-column: 1 / -1; height: 6px; }   /* between swell, wind and tide */
 .gm-h { font-size: 9px; color: var(--muted); font-weight: 700; text-align: center; padding-bottom: 3px; }
 .gm-h.win { color: var(--text); border-bottom: 2px solid var(--accent); }
 .gm-h.best { color: var(--accent); }
@@ -1213,6 +1227,11 @@ body {
 .hr-table .rl,
 .hr-table th {
   color: var(--muted);
+}
+
+.hr-table .rl {
+  background: #fcfcf8;   /* solid, so the hours don't show through as they scroll under it */
+  box-shadow: 1px 0 0 var(--line);
 }
 
 .q-ylabel,

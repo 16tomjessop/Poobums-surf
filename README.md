@@ -56,6 +56,9 @@ the list and pick the best window — the **breakdown is the real read**:
   information only; it doesn't change the rating.
 
 Tap any square in the **Factor by factor** grid to see the numbers behind it.
+The **Hour by hour** table below it switches between **Words** and **Numbers**, and
+remembers your choice. Both share the grid's row order (`FACTOR_GROUPS`): swell, then
+wind and surface, then tide.
 
 Each break has a profile in `app.js` → `BREAKS`:
 
