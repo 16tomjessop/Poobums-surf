@@ -5,16 +5,14 @@
      <id>.webp  a 5.2 km square satellite photo, north up
      <id>.js    the sea depth and land height around it, plus a sea outline
 
-   The forecast gives one swell and one wind for the open sea. This file works
-   out what the land does to them:
-     swell  each direction of a spread of swell is carried in from the open sea.
+   The forecast gives one swell for the open sea. This file works out what the
+   land does to it:
+            each direction of a spread of swell is carried in from the open sea.
             Land blocks it, shallow water slows, bends and lifts it, and it
             leaks into the shadow behind a headland. (The same balance SWAN
             solves, for a single period and with no wave growth.)
             The marks ride wave crests spaced by the swell period: long-period
             swell marches in clean lines, short-period swell is close and ragged.
-     wind   air is steered around and between high ground, then slowed in the
-            lee of anything standing upwind of it.
    ========================================================================= */
 const SpotMap = (() => {
   const RAD = Math.PI / 180, G = 9.81;
@@ -46,18 +44,17 @@ const SpotMap = (() => {
   function unpack(raw) {
     const outer = decode(raw.o, OUTER), n = OUTER.n / 2, q = n / 2, depth = new Float32Array(n * n);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) depth[y * n + x] = outer.depth[(y + q) * OUTER.n + x + q];
-    return { pin: raw.pin, mask: raw.m, outer, near: { n, dx: OUTER.dx, depth }, inner: decode(raw.i, INNER) };
+    return { pin: raw.pin, mask: raw.m, near: { n, dx: OUTER.dx, depth }, inner: decode(raw.i, INNER) };
   }
 
-  // One byte a cell: 1–127 is sea depth, 128–255 is land height, both square-rooted.
+  // One byte a cell: 1–127 is sea depth, square-rooted; 128 and up is land.
   function decode(b64, { n, dx }) {
-    const bin = atob(b64), depth = new Float32Array(n * n), land = new Float32Array(n * n);
+    const bin = atob(b64), depth = new Float32Array(n * n);
     for (let i = 0; i < n * n; i++) {
       const v = bin.charCodeAt(i);
       if (v < 128) depth[i] = 200 * (v / 127) ** 2;
-      else land[i] = 1200 * ((v - 128) / 127) ** 2;
     }
-    return { n, dx, depth, land };
+    return { n, dx, depth };
   }
 
   /* -------------------------------- swell ------------------------------- */
@@ -213,60 +210,6 @@ const SpotMap = (() => {
     return { phase, pull };
   }
 
-  /* -------------------------------- wind -------------------------------- */
-  /* Wind over the photo for a wind of 1 in the open: speed and heading. */
-  function windField(map, fromDeg) {
-    const { n: N, land, dx } = map.outer;
-    const to = (fromDeg + 90) * RAD, U = Math.cos(to), V = Math.sin(to);
-    // Air has to fit between the ground and a lid, so it goes around what it can't go over.
-    const LID = 520;
-    const room = land.map(z => Math.max(60, LID - z) / LID);
-    const phi = new Float32Array(N * N);
-    const face = (a, b) => (room[a] + room[b]) / 2;
-    for (let it = 0; it < 160; it++) for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) {
-      const i = y * N + x;
-      const e = face(i, i + 1), w = face(i, i - 1), s = face(i, i + N), t = face(i, i - N);
-      const next = (e * phi[i + 1] + w * phi[i - 1] + s * phi[i + N] + t * phi[i - N]
-        + dx * (U * (e - w) + V * (s - t))) / (e + w + s + t);
-      phi[i] += 1.85 * (next - phi[i]);
-    }
-    const n = INNER.n, off = (N * dx - n * INNER.dx) / 2;
-    const vx = new Float32Array(n * n), vy = new Float32Array(n * n), size = new Float32Array(n * n);
-    const outerAt = (f, px, py) => sample(f, N, px / dx - 0.5, py / dx - 0.5);
-    const height = (px, py) => {              // metres from the outer grid's corner
-      const x = (px - off) / INNER.dx - 0.5, y = (py - off) / INNER.dx - 0.5;
-      return x >= 0 && y >= 0 && x <= n - 1 && y <= n - 1
-        ? sample(map.inner.land, n, x, y) : outerAt(land, px, py);
-    };
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const i = y * n + x;
-      const px = off + (x + 0.5) * INNER.dx, py = off + (y + 0.5) * INNER.dx;
-      let a = U + (outerAt(phi, px + dx, py) - outerAt(phi, px - dx, py)) / (2 * dx);
-      let b = V + (outerAt(phi, px, py + dx) - outerAt(phi, px, py - dx)) / (2 * dx);
-      const m = Math.hypot(a, b) || 1;
-      a /= m; b /= m;
-      // steepest thing standing upwind, within 3 km
-      const z = height(px, py) + 5;
-      let slope = 0;
-      for (let r = 60; r < 3000; r *= 1.28) slope = Math.max(slope, (height(px - a * r, py - b * r) - z) / r);
-      const lee = Math.max(0.35, 1 - Math.atan(slope) / RAD / 28);
-      vx[i] = a; vy[i] = b;
-      size[i] = Math.min(1.5, m) * lee * (map.inner.depth[i] ? 1 : 0.85);
-    }
-    return { n, vx, vy, size: blur(size, n) };
-  }
-
-  function blur(f, n) {
-    const out = new Float32Array(f.length);
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      let s = 0, c = 0;
-      for (let j = Math.max(0, y - 2); j <= Math.min(n - 1, y + 2); j++)
-        for (let i = Math.max(0, x - 2); i <= Math.min(n - 1, x + 2); i++) { s += f[j * n + i]; c++; }
-      out[y * n + x] = s / c;
-    }
-    return out;
-  }
-
   function sample(f, n, x, y) {
     x = Math.max(0, Math.min(n - 1.001, x)); y = Math.max(0, Math.min(n - 1.001, y));
     const i = x | 0, j = y | 0, u = x - i, v = y - j, k = j * n + i;
@@ -275,7 +218,6 @@ const SpotMap = (() => {
 
   /* ------------------------------- drawing ------------------------------ */
   const SWELL_RAMP = [[8, 34, 58], [14, 74, 92], [34, 122, 112], [112, 170, 112], [204, 222, 130]];
-  const WIND_RAMP = [[38, 48, 92], [66, 88, 150], [120, 120, 160], [206, 146, 104], [246, 190, 92]];
   const rampAt = (ramp, t) => {
     const p = Math.max(0, Math.min(0.9999, t)) * (ramp.length - 1), i = p | 0;
     return ramp[i].map((c, k) => c + (ramp[i + 1][k] - c) * (p - i));
@@ -334,7 +276,6 @@ const SpotMap = (() => {
       this.mask = new Image();
       this.mask.onload = () => { this.paintBase(); this.draw(); };
       this.mask.src = map.mask;
-      this.layer = 'swell';
       this.fields = new Map();
       this.playing = !STEADY.matches;
       this.base = document.createElement('canvas');
@@ -489,16 +430,15 @@ const SpotMap = (() => {
       return this.map.inner.depth[clampCell(y * n) * n + clampCell(x * n)];
     }
 
-    // swell: { from, period }, windFrom: degrees
-    show(swell, windFrom) {
+    // swell: { from, period }
+    show(swell) {
       const near = (v, step) => Math.round(v / step) * step;
-      const sk = `${near(swell.from, 3)}/${Math.max(4, Math.round(swell.period))}`, wk = near(windFrom, 5);
+      const sk = `${near(swell.from, 3)}/${Math.max(4, Math.round(swell.period))}`;
       const kept = (key, make) => {           // sliding back to an hour is instant
         if (!this.fields.has(key)) this.fields.set(key, make());
         return this.fields.get(key);
       };
       this.swellNow = kept(`swell ${sk}`, () => swellField(this.map, near(swell.from, 3), Math.max(4, Math.round(swell.period))));
-      this.windNow = kept(`wind ${wk}`, () => windField(this.map, wk));
       if (this.riding !== this.swellNow) {    // new swell, new crests
         this.riding = this.swellNow;
         this.swell.forEach(p => this.seat(p));
@@ -507,8 +447,6 @@ const SpotMap = (() => {
       this.draw();
       this.wake();
     }
-
-    setLayer(layer) { this.layer = layer; this.paintBase(); this.draw(); this.wake(); }
 
     setPlaying(on) { this.playing = on; this.wake(); }
 
@@ -519,10 +457,6 @@ const SpotMap = (() => {
       g.globalCompositeOperation = 'source-over';
       g.clearRect(0, 0, w, w);
       g.imageSmoothingQuality = 'high';
-      if (this.layer === 'wind') {
-        g.drawImage(colourLayer(this.windNow, WIND_RAMP, 1.15), 0, 0, w, w);
-        return;
-      }
       g.drawImage(colourLayer(this.swellNow, SWELL_RAMP, 1.1, this.map.inner.depth), 0, 0, w, w);
       g.globalCompositeOperation = 'destination-in';
       g.drawImage(this.mask, 0, 0, w, w);
@@ -564,7 +498,7 @@ const SpotMap = (() => {
       g.drawImage(this.base, -x * zoom * W, -y * zoom * W, zoom * W, zoom * W);
       g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
       g.lineCap = 'round';
-      if (this.layer !== 'wind') this.drawSwell(g, w);
+      this.drawSwell(g, w);
     }
 
     /* Every mark is a short piece of wave crest, and some carry an arrow. On a clean
@@ -602,12 +536,12 @@ const SpotMap = (() => {
     }
 
     wake() {
-      if (this.frame || this.layer === 'wind' || !this.playing || !this.visible || document.hidden || !this.swellNow) return;
+      if (this.frame || !this.playing || !this.visible || document.hidden || !this.swellNow) return;
       let last = 0;
       const tick = now => {
         this.frame = null;
         if (!this.canvas.isConnected) { this.stop(); return; }
-        if (this.layer === 'wind' || !this.playing || !this.visible || document.hidden) return;
+        if (!this.playing || !this.visible || document.hidden) return;
         const dt = Math.min(3, last ? (now - last) / 16.7 : 1);
         last = now;
         const calm = 1 / Math.sqrt(this.view.zoom);      // or everything races past when zoomed in
@@ -627,5 +561,5 @@ const SpotMap = (() => {
     }
   }
 
-  return { loadSpot, Player, swellField, windField, swellKey: rampCss(SWELL_RAMP), windKey: rampCss(WIND_RAMP), PHOTO_M, MAX_ZOOM };
+  return { loadSpot, Player, swellField, swellKey: rampCss(SWELL_RAMP), PHOTO_M, MAX_ZOOM };
 })();

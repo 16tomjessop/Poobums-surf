@@ -662,7 +662,6 @@ function loadPrefs() {
     order,
     favs,
     tableView: p.tableView === 'numbers' ? 'numbers' : 'words',
-    mapLayer: p.mapLayer === 'wind' ? 'wind' : 'swell',
   };
 }
 function syncPrefsWithBreaks() {
@@ -2149,19 +2148,12 @@ function camPanel(b) {
 /* ------------------------- animated spot map ----------------------------- */
 
 const hasSpotMap = b => BASE_BREAKS.some(s => s.id === b.id);
-const MAP_LAYERS = [['swell', 'Swell'], ['wind', 'Wind']];
 
 function spotMapPanel(b) {
   if (!hasSpotMap(b)) return '';
   return `
     <section class="spot-map" data-spot-map aria-label="Swell and wind map">
-      <div class="map-head">
-        <h3>Swell and wind map</h3>
-        <div class="seg" role="group" aria-label="Show on the map">
-          ${MAP_LAYERS.map(([key, label]) => `<button class="seg-btn ${PREFS.mapLayer === key ? 'on' : ''}" type="button"
-            data-map-layer="${key}" aria-pressed="${PREFS.mapLayer === key}">${label}</button>`).join('')}
-        </div>
-      </div>
+      <h3>Swell and wind map</h3>
       <div class="map-box">
         <img src="maps/${b.id}.webp" alt="Satellite photo of the coast around ${esc(b.name)}, north up" />
         <canvas aria-hidden="true"></canvas>
@@ -2183,7 +2175,7 @@ function spotMapPanel(b) {
       <div class="map-key" data-map-key></div>
       <label class="map-time"><output data-map-time></output>
         <input type="range" min="0" step="1" data-map-hour aria-label="Hour shown on the map" /></label>
-      <p class="map-note">Pinch or double tap to zoom, and drag to move around. White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. Swell and wind are bent and blocked by the land around this spot. The arrow in the bottom left points the way the wind is blowing. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
+      <p class="map-note">Pinch or double tap to zoom, and drag to move around. White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. The swell is bent and blocked by the land around this spot. The arrow in the bottom left points the way the forecast wind is blowing. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
     </section>`;
 }
 
@@ -2215,9 +2207,7 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   slider.value = Math.max(0, hours.findIndex(h => h.time === cur.time));
 
   const paintKey = h => {
-    const swell = `<div><span>Swell</span><i style="background:${SpotMap.swellKey}"></i><span>0 to ${(h.swellH * 1.1).toFixed(1)} m</span></div>`;
-    const wind = `<div><span>Wind</span><i style="background:${SpotMap.windKey}"></i><span>0 to ${Math.round(h.windSpd * 1.15)} km/h</span></div>`;
-    part('key').innerHTML = player.layer === 'wind' ? wind : swell;
+    part('key').innerHTML = `<div><span>Swell</span><i style="background:${SpotMap.swellKey}"></i><span>0 to ${(h.swellH * 1.1).toFixed(1)} m</span></div>`;
   };
   // Put the name on the land side of the pin: try every direction around it and take
   // the one covering least sea, without leaving the map or going under the other labels.
@@ -2245,11 +2235,10 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   };
   const showHour = () => {
     const h = hours[+slider.value];
-    player.show({ from: h.swellDir, period: h.swellPer }, h.windDir);
+    player.show({ from: h.swellDir, period: h.swellPer });
     const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
     const wind = `${compass(h.windDir)} ${Math.round(h.windSpd)} km/h`;
-    part('open').innerHTML = player.layer === 'wind' ? ''
-      : `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>`;
+    part('open').innerHTML = `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>`;
     const blow = part('wind'), side = windDirComp(h.windDir, offshoreOf(profileForHour(c.break, h)));
     blow.hidden = false;
     // forecasts name the direction wind comes from; the arrow points where it's going
@@ -2257,7 +2246,7 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
     blow.querySelector('b').textContent = wind;
     blow.querySelector('span').textContent = `${side.text} wind`;
     const pin = part('pin');
-    pin.querySelector('b').innerHTML = `${esc(c.break.name)}${player.layer === 'wind' ? '' : `<span>${shelterText(player.share(map.pin))}</span>`}`;
+    pin.querySelector('b').innerHTML = `${esc(c.break.name)}<span>${shelterText(player.share(map.pin))}</span>`;
     placeName();
     part('time').textContent = fmtTime(h.time);
     slider.setAttribute('aria-valuetext', `${fmtTime(h.time)}, swell ${swell}, wind ${wind}`);
@@ -2276,12 +2265,10 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
     part('out').disabled = zoom <= 1;
   };
   const paintPlay = () => {
-    part('play').hidden = player.layer === 'wind';      // nothing moves on the wind map
     part('play').textContent = player.playing ? '❚❚' : '▶';
     part('play').setAttribute('aria-label', player.playing ? 'Pause the animation' : 'Play the animation');
   };
 
-  player.setLayer(PREFS.mapLayer);
   showHour();
   paintPlay();
   player.onView = paintView;
@@ -2303,17 +2290,6 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
     settle = setTimeout(showHour, 70);
   };
   part('play').onclick = () => { player.setPlaying(!player.playing); paintPlay(); };
-  box.querySelectorAll('[data-map-layer]').forEach((btn, i, all) => btn.onclick = () => {
-    PREFS.mapLayer = btn.dataset.mapLayer;
-    savePrefs();
-    all.forEach(x => {
-      x.classList.toggle('on', x === btn);
-      x.setAttribute('aria-pressed', String(x === btn));
-    });
-    player.setLayer(PREFS.mapLayer);
-    showHour();
-    paintPlay();
-  });
 }
 
 /* SVG tide curve for the day, with high/low markers and a "now" line. */
