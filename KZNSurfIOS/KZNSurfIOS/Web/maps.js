@@ -316,6 +316,7 @@ const SpotMap = (() => {
 
   const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
   const wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+  const MAX_ZOOM = 5;
   const HURRY = 8;                            // the swell runs 8 times faster than life
 
   const STEADY = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -324,6 +325,10 @@ const SpotMap = (() => {
   class Player {
     constructor(box, map) {
       this.map = map;
+      this.box = box.querySelector('.map-box');
+      this.photo = box.querySelector('img');
+      this.view = { zoom: 1, x: 0, y: 0 };    // x, y: the top left corner, as a share of the photo
+      this.onView = () => {};
       this.canvas = box.querySelector('canvas');
       this.g = this.canvas.getContext('2d');
       this.mask = new Image();
@@ -333,7 +338,7 @@ const SpotMap = (() => {
       this.fields = new Map();
       this.playing = !STEADY.matches;
       this.base = document.createElement('canvas');
-      this.swell = []; this.wind = [];
+      this.swell = [];
       this.clock = 0;
       this.visible = true;
       new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.wake(); }).observe(this.canvas);
@@ -342,6 +347,86 @@ const SpotMap = (() => {
       this.onShow = () => this.wake();
       window.addEventListener('resize', this.onResize);
       document.addEventListener('visibilitychange', this.onShow);
+      this.listen();
+    }
+
+    /* ---- zoom and pan ---- */
+
+    // Zoom about a point given as a share of the box, so what's under it stays put.
+    zoomTo(zoom, at = { x: 0.5, y: 0.5 }) {
+      const v = this.view, next = Math.max(1, Math.min(MAX_ZOOM, zoom));
+      this.look(next, v.x + at.x / v.zoom - at.x / next, v.y + at.y / v.zoom - at.y / next);
+    }
+
+    look(zoom, x, y) {
+      const was = this.view, edge = 1 - 1 / zoom, hold = v => Math.max(0, Math.min(edge, v));
+      this.view = { zoom, x: hold(x), y: hold(y) };
+      this.box.classList.toggle('zoomed', zoom > 1);
+      this.photo.style.transform = `scale(${zoom}) translate(${-this.view.x * 100}%, ${-this.view.y * 100}%)`;
+      this.refill(was.zoom);
+      this.draw();
+      this.onView(this.view);
+    }
+
+    // Bring in marks that are now out of sight, and thin out the crowd after zooming out.
+    refill(oldZoom) {
+      const crowd = 1 - (this.view.zoom / oldZoom) ** 2;
+      for (const p of this.swell) {
+        if (this.gone(p) || Math.random() < crowd) this.spawn(p, true);
+      }
+    }
+
+    listen() {
+      const { box } = this, down = new Map();
+      let pinch = null, tap = null, start = null;
+      const share = e => {
+        const r = box.getBoundingClientRect();
+        return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+      };
+      const span = () => {
+        const [a, b] = [...down.values()];
+        return { d: Math.max(0.02, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      };
+      box.addEventListener('pointerdown', e => {
+        if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button)) return;
+        down.set(e.pointerId, share(e));
+        start = down.size === 1 ? { ...share(e), t: e.timeStamp } : null;
+        pinch = down.size === 2 ? span() : null;
+        if (down.size === 2 || this.view.zoom > 1) down.forEach((_, id) => { try { box.setPointerCapture(id); } catch (err) {} });
+      });
+      box.addEventListener('pointermove', e => {
+        const old = down.get(e.pointerId);
+        if (!old) return;
+        const now = share(e), v = this.view;
+        down.set(e.pointerId, now);
+        if (pinch && down.size === 2) {
+          const s = span();
+          this.zoomTo(v.zoom * s.d / pinch.d, s);
+          this.look(this.view.zoom, this.view.x - (s.x - pinch.x) / this.view.zoom, this.view.y - (s.y - pinch.y) / this.view.zoom);
+          pinch = s;
+        } else if (down.size === 1 && v.zoom > 1) {
+          this.look(v.zoom, v.x - (now.x - old.x) / v.zoom, v.y - (now.y - old.y) / v.zoom);
+        }
+      });
+      const lift = e => {
+        if (!down.delete(e.pointerId)) return;
+        pinch = null;
+        const at = share(e), near = p => p && Math.hypot(p.x - at.x, p.y - at.y) < 0.07;
+        if (e.type !== 'pointerup' || !near(start) || e.timeStamp - start.t > 300) { tap = null; return; }
+        if (near(tap) && e.timeStamp - tap.t < 350) {
+          this.zoomTo(this.view.zoom > 1 ? 1 : 2.5, at);
+          tap = null;
+        } else tap = { ...at, t: e.timeStamp };
+      };
+      box.addEventListener('pointerup', lift);
+      box.addEventListener('pointercancel', lift);
+      // a trackpad pinch arrives as a ctrl + wheel; a plain wheel still scrolls the page
+      box.addEventListener('wheel', e => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        this.zoomTo(this.view.zoom * Math.exp(-e.deltaY * 0.01), share(e));
+      }, { passive: false });
+      box.addEventListener('gesturestart', e => e.preventDefault());    // Safari's own page zoom
     }
 
     resize() {
@@ -352,21 +437,27 @@ const SpotMap = (() => {
       this.scale = this.canvas.width / css;
       const area = (css / 350) ** 2;
       this.swell = Array.from({ length: Math.round(2300 * Math.min(2.4, area)) }, () => this.spawn({}, true));
-      this.wind = Array.from({ length: Math.round(190 * Math.min(2.4, area)) }, () => this.spawn({}, false));
       this.paintBase();
     }
 
-    // Swell starts only on water; wind starts anywhere.
-    spawn(p, onSea) {
+    // Marks start only on water. `midway` skips the fade in.
+    spawn(p, midway) {
+      const { zoom, x, y } = this.view;
       for (let tries = 0; tries < 30; tries++) {
         // start some beyond the edge so the swell doesn't thin out where it enters
-        p.x = Math.random() * 1.3 - 0.15; p.y = Math.random() * 1.3 - 0.15;
-        if (!onSea || this.depthAt(p.x, p.y) > 0) break;
+        p.x = x + (Math.random() * 1.3 - 0.15) / zoom;
+        p.y = y + (Math.random() * 1.3 - 0.15) / zoom;
+        if (this.depthAt(p.x, p.y) > 0) break;
       }
-      p.life = p.span = 50 + Math.random() * 90;
-      p.sea = onSea;
-      if (onSea && this.swellNow) this.seat(p);
+      p.span = 50 + Math.random() * 90;
+      p.life = midway ? p.span * Math.random() : p.span;
+      if (this.swellNow) this.seat(p);
       return p;
+    }
+
+    gone(p) {
+      const { zoom, x, y } = this.view, u = (p.x - x) * zoom, v = (p.y - y) * zoom;
+      return u < -0.15 || v < -0.15 || u > 1.15 || v > 1.15;
     }
 
     phaseAt(p) {
@@ -398,10 +489,10 @@ const SpotMap = (() => {
       return this.map.inner.depth[clampCell(y * n) * n + clampCell(x * n)];
     }
 
-    // swell: { from, period }, wind: { from, speed }
-    show(swell, wind) {
+    // swell: { from, period }, windFrom: degrees
+    show(swell, windFrom) {
       const near = (v, step) => Math.round(v / step) * step;
-      const sk = `${near(swell.from, 3)}/${Math.max(4, Math.round(swell.period))}`, wk = near(wind.from, 5);
+      const sk = `${near(swell.from, 3)}/${Math.max(4, Math.round(swell.period))}`, wk = near(windFrom, 5);
       const kept = (key, make) => {           // sliding back to an hour is instant
         if (!this.fields.has(key)) this.fields.set(key, make());
         return this.fields.get(key);
@@ -412,13 +503,12 @@ const SpotMap = (() => {
         this.riding = this.swellNow;
         this.swell.forEach(p => this.seat(p));
       }
-      this.pace = Math.min(1.4, 0.45 + wind.speed / 45);
       this.paintBase();
       this.draw();
       this.wake();
     }
 
-    setLayer(layer) { this.layer = layer; this.paintBase(); this.draw(); }
+    setLayer(layer) { this.layer = layer; this.paintBase(); this.draw(); this.wake(); }
 
     setPlaying(on) { this.playing = on; this.wake(); }
 
@@ -438,6 +528,17 @@ const SpotMap = (() => {
       g.drawImage(this.mask, 0, 0, w, w);
     }
 
+    // How much of a patch of the box is sea, 0 to 1. Everything is a share of the box.
+    seaUnder(left, top, width, height) {
+      const { zoom, x, y } = this.view, across = 12, down = 5;
+      let sea = 0;
+      for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) {
+        const u = left + (i + 0.5) / across * width, v = top + (j + 0.5) / down * height;
+        if (this.depthAt(x + u / zoom, y + v / zoom) > 0) sea++;
+      }
+      return sea / (across * down);
+    }
+
     // size of the swell just outside the breakers at the pin, as a share of the open sea
     share(pin) {
       const n = INNER.n, { size } = this.swellNow, { depth } = this.map.inner;
@@ -448,17 +549,9 @@ const SpotMap = (() => {
       return cells.length ? cells.reduce((sum, i) => sum + size[i], 0) / cells.length : null;
     }
 
-    // wind arrows drift with the wind
-    drift(p, field, speed) {
-      const n = field.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
-      const s = sample(field.size, n, x, y);
-      p.x += sample(field.vx, n, x, y) * speed * (0.25 + s);
-      p.y += sample(field.vy, n, x, y) * speed * (0.25 + s);
-    }
-
     age(p, dt) {
       p.life -= dt;
-      if (p.life <= 0 || p.x < -0.15 || p.y < -0.15 || p.x > 1.15 || p.y > 1.15 || (p.sea && !this.depthAt(p.x, p.y))) this.spawn(p, p.sea);
+      if (p.life <= 0 || this.gone(p) || !this.depthAt(p.x, p.y)) this.spawn(p);
     }
 
     draw() {
@@ -466,11 +559,12 @@ const SpotMap = (() => {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, this.canvas.width, this.canvas.height);
       if (!this.swellNow) return;
-      g.drawImage(this.base, 0, 0);
+      const { zoom, x, y } = this.view, W = this.canvas.width;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(this.base, -x * zoom * W, -y * zoom * W, zoom * W, zoom * W);
       g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
       g.lineCap = 'round';
       if (this.layer !== 'wind') this.drawSwell(g, w);
-      if (this.layer !== 'swell') this.drawWind(g, w);
     }
 
     /* Every mark is a short piece of wave crest, and some carry an arrow. On a clean
@@ -479,7 +573,8 @@ const SpotMap = (() => {
     drawSwell(g, w) {
       const f = this.swellNow, n = f.n, crest = [], arrow = [];
       for (let k = 0; k < 5; k++) { crest.push(new Path2D()); arrow.push(new Path2D()); }
-      const half = 1.5 + 3.5 * f.order, every = 2 + Math.round(5 * f.order);
+      const { zoom, x: left, y: top } = this.view, grow = Math.sqrt(zoom);
+      const half = (1.5 + 3.5 * f.order) * grow, every = 2 + Math.round(5 * f.order * zoom);
       this.swell.forEach((p, i) => {
         const x = p.x * n - 0.5, y = p.y * n - 0.5, s = Math.min(1.2, sample(f.size, n, x, y));
         const fade = Math.min(1, p.life / 14, (p.span - p.life) / 14);
@@ -487,11 +582,12 @@ const SpotMap = (() => {
         if (bright < 0.06) return;
         const k = Math.min(4, bright * 5 | 0), big = 0.45 + 0.55 * s;
         const c = Math.cos(p.veer), q = Math.sin(p.veer), a = sample(f.vx, n, x, y), b = sample(f.vy, n, x, y);
-        const ux = a * c - b * q, uy = a * q + b * c, X = p.x * w, Y = p.y * w, h = half * big;
+        const ux = a * c - b * q, uy = a * q + b * c, h = half * big;
+        const X = (p.x - left) * zoom * w, Y = (p.y - top) * zoom * w;
         crest[k].moveTo(X - uy * h, Y + ux * h); crest[k].lineTo(X + uy * h, Y - ux * h);
         if (i % every) return;
-        const gap = 2 * Math.PI / sample(f.pull, n, x, y) / n * w;      // crest to crest, in pixels
-        const len = Math.max(4.5, Math.min(15, gap * 0.62)) * big, t = Math.min(3.4, len * 0.45);
+        const gap = 2 * Math.PI / sample(f.pull, n, x, y) / n * w * zoom;      // crest to crest, in pixels
+        const len = Math.max(4.5, Math.min(15 * grow, gap * 0.62)) * big, t = Math.min(3.4 * grow, len * 0.45);
         const tx = X + ux * len, ty = Y + uy * len;
         arrow[k].moveTo(X, Y); arrow[k].lineTo(tx, ty);
         arrow[k].moveTo(tx - ux * t - uy * t * 0.75, ty - uy * t + ux * t * 0.75);
@@ -505,45 +601,18 @@ const SpotMap = (() => {
       }
     }
 
-    drawWind(g, w) {
-      const f = this.windNow, n = f.n, both = this.layer === 'both';
-      const line = [new Path2D(), new Path2D(), new Path2D()], tip = [new Path2D(), new Path2D(), new Path2D()];
-      this.wind.forEach((p, i) => {
-        if (both && i % 2) return;
-        const x = p.x * n - 0.5, y = p.y * n - 0.5, s = sample(f.size, n, x, y);
-        const fade = Math.min(1, p.life / 16, (p.span - p.life) / 16);
-        if (fade <= 0.05) return;
-        const k = Math.min(2, fade * 3 | 0), len = 8 + 18 * s;
-        const ux = sample(f.vx, n, x, y), uy = sample(f.vy, n, x, y), X = p.x * w, Y = p.y * w;
-        line[k].moveTo(X - ux * len, Y - uy * len); line[k].lineTo(X, Y);
-        const h = 3.2 + 2 * s;
-        tip[k].moveTo(X + ux * h, Y + uy * h);
-        tip[k].lineTo(X - ux * h * 0.6 - uy * h * 0.8, Y - uy * h * 0.6 + ux * h * 0.8);
-        tip[k].lineTo(X - ux * h * 0.6 + uy * h * 0.8, Y - uy * h * 0.6 - ux * h * 0.8);
-        tip[k].closePath();
-      });
-      for (let k = 0; k < 3; k++) {
-        const a = (k + 1) / 3;
-        g.strokeStyle = `rgba(20,22,40,${0.5 * a})`; g.lineWidth = 3.4; g.stroke(line[k]);
-        g.strokeStyle = g.fillStyle = both ? `rgba(255,196,92,${a})` : `rgba(255,255,255,${a})`;
-        g.lineWidth = 1.7; g.stroke(line[k]); g.fill(tip[k]);
-      }
-    }
-
     wake() {
-      if (this.frame || !this.playing || !this.visible || document.hidden || !this.swellNow) return;
+      if (this.frame || this.layer === 'wind' || !this.playing || !this.visible || document.hidden || !this.swellNow) return;
       let last = 0;
       const tick = now => {
         this.frame = null;
         if (!this.canvas.isConnected) { this.stop(); return; }
-        if (!this.playing || !this.visible || document.hidden) return;
+        if (this.layer === 'wind' || !this.playing || !this.visible || document.hidden) return;
         const dt = Math.min(3, last ? (now - last) / 16.7 : 1);
         last = now;
-        if (this.layer !== 'wind') {
-          this.clock += HURRY * dt * 0.0167;
-          for (const p of this.swell) { this.ride(p, 0.6); this.age(p, dt); }
-        }
-        if (this.layer !== 'swell') for (const p of this.wind) { this.drift(p, this.windNow, 0.0034 * this.pace * dt); this.age(p, dt); }
+        const calm = 1 / Math.sqrt(this.view.zoom);      // or everything races past when zoomed in
+        this.clock += HURRY * calm * dt * 0.0167;
+        for (const p of this.swell) { this.ride(p, 0.6); this.age(p, dt); }
         this.draw();
         this.frame = requestAnimationFrame(tick);
       };
@@ -558,5 +627,5 @@ const SpotMap = (() => {
     }
   }
 
-  return { loadSpot, Player, swellField, windField, swellKey: rampCss(SWELL_RAMP), windKey: rampCss(WIND_RAMP), PHOTO_M };
+  return { loadSpot, Player, swellField, windField, swellKey: rampCss(SWELL_RAMP), windKey: rampCss(WIND_RAMP), PHOTO_M, MAX_ZOOM };
 })();

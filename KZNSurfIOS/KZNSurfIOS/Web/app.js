@@ -662,7 +662,7 @@ function loadPrefs() {
     order,
     favs,
     tableView: p.tableView === 'numbers' ? 'numbers' : 'words',
-    mapLayer: ['swell', 'wind', 'both'].includes(p.mapLayer) ? p.mapLayer : 'swell',
+    mapLayer: p.mapLayer === 'wind' ? 'wind' : 'swell',
   };
 }
 function syncPrefsWithBreaks() {
@@ -2281,7 +2281,7 @@ function camPanel(b) {
 /* ------------------------- animated spot map ----------------------------- */
 
 const hasSpotMap = b => BASE_BREAKS.some(s => s.id === b.id);
-const MAP_LAYERS = [['swell', 'Swell'], ['wind', 'Wind'], ['both', 'Both']];
+const MAP_LAYERS = [['swell', 'Swell'], ['wind', 'Wind']];
 
 function spotMapPanel(b) {
   if (!hasSpotMap(b)) return '';
@@ -2299,14 +2299,23 @@ function spotMapPanel(b) {
         <canvas aria-hidden="true"></canvas>
         <div class="map-open" data-map-open></div>
         <div class="map-pin" data-map-pin hidden><i></i><b></b></div>
-        <div class="map-scale" style="width:${(100000 / SpotMap.PHOTO_M).toFixed(2)}%">1 km</div>
+        <div class="map-wind" data-map-wind hidden>
+          <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5"/><text x="20" y="8.5">N</text>
+            <path data-map-arrow d="M20 9 L27 21 L22 19.5 L22 31 L18 31 L18 19.5 L13 21 Z"/></svg>
+          <div><b></b><span></span></div>
+        </div>
+        <div class="map-scale" data-map-scale></div>
+        <div class="map-zoom">
+          <button type="button" data-map-in aria-label="Zoom in">+</button>
+          <button type="button" data-map-out aria-label="Zoom out">−</button>
+        </div>
         <button class="map-play" type="button" data-map-play></button>
         <div class="map-wait" data-map-wait>Working out the swell…</div>
       </div>
       <div class="map-key" data-map-key></div>
       <label class="map-time"><output data-map-time></output>
         <input type="range" min="0" step="1" data-map-hour aria-label="Hour shown on the map" /></label>
-      <p class="map-note">White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. Swell and wind are bent and blocked by the land around this spot. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
+      <p class="map-note">Pinch or double tap to zoom, and drag to move around. White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. Swell and wind are bent and blocked by the land around this spot. The arrow in the bottom left points the way the wind is blowing. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
     </section>`;
 }
 
@@ -2314,8 +2323,8 @@ function spotMapPanel(b) {
    seabed close to shore isn't known well enough for a number. */
 function shelterText(share) {
   if (share == null) return '';
-  if (share >= 0.8) return 'Gets nearly all the swell';
-  if (share >= 0.55) return 'Gets most of the swell';
+  if (share >= 0.8) return 'Nearly full swell';
+  if (share >= 0.55) return 'Most of the swell';
   if (share >= 0.3) return 'Partly sheltered';
   return 'Mostly sheltered';
 }
@@ -2340,27 +2349,66 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   const paintKey = h => {
     const swell = `<div><span>Swell</span><i style="background:${SpotMap.swellKey}"></i><span>0 to ${(h.swellH * 1.1).toFixed(1)} m</span></div>`;
     const wind = `<div><span>Wind</span><i style="background:${SpotMap.windKey}"></i><span>0 to ${Math.round(h.windSpd * 1.15)} km/h</span></div>`;
-    part('key').innerHTML = player.layer === 'wind' ? wind
-      : player.layer === 'both' ? `${swell}<div class="map-key-wind">Orange arrows: wind</div>` : swell;
+    part('key').innerHTML = player.layer === 'wind' ? wind : swell;
+  };
+  // Put the name on the land side of the pin: try every direction around it and take
+  // the one covering least sea, without leaving the map or going under the other labels.
+  let nameSide = null;
+  const placeName = () => {
+    const pin = part('pin'), tag = pin.querySelector('b'), size = player.css;
+    if (pin.hidden || !tag.offsetWidth) return;
+    const w = tag.offsetWidth, h = tag.offsetHeight, px = pin.offsetLeft, py = pin.offsetTop, gap = 11;
+    const others = ['open', 'wind', 'zoom', 'play'].map(name => box.querySelector(`.map-${name}`));
+    const spots = Array.from({ length: 24 }, (_, i) => {
+      const ux = Math.cos(i * Math.PI / 12), uy = Math.sin(i * Math.PI / 12);
+      const reach = Math.min((w / 2 + gap) / Math.max(1e-6, Math.abs(ux)), (h / 2 + gap) / Math.max(1e-6, Math.abs(uy)));
+      const left = px + ux * reach - w / 2, top = py + uy * reach - h / 2;
+      const over = (l, t, r, b) => Math.max(0, Math.min(left + w, r) - Math.max(left, l)) * Math.max(0, Math.min(top + h, b) - Math.max(top, t)) / (w * h);
+      const hidden = 1 - over(4, 4, size - 4, size - 4)
+        + others.reduce((sum, o) => sum + over(o.offsetLeft, o.offsetTop, o.offsetLeft + o.offsetWidth, o.offsetTop + o.offsetHeight), 0);
+      const sea = player.seaUnder(left / size, top / size, w / size, h / size);
+      // stay on the same side while the map is dragged unless another is clearly better
+      return { i, left, top, cost: sea + 3 * hidden + reach / 2000 - (i === nameSide ? 0.12 : 0) };
+    });
+    const best = spots.reduce((a, b) => b.cost < a.cost ? b : a);
+    nameSide = best.i;
+    tag.style.left = `${best.left - px}px`;
+    tag.style.top = `${best.top - py}px`;
   };
   const showHour = () => {
     const h = hours[+slider.value];
-    player.show({ from: h.swellDir, period: h.swellPer }, { from: h.windDir, speed: h.windSpd });
+    player.show({ from: h.swellDir, period: h.swellPer }, h.windDir);
     const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
-    const wind = `${Math.round(h.windSpd)} km/h ${compass(h.windDir)}`;
-    part('open').innerHTML = `${player.layer !== 'wind' ? `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>` : ''}
-      ${player.layer !== 'swell' ? `<b>${wind}</b><span>Forecast wind</span>` : ''}`;
+    const wind = `${compass(h.windDir)} ${Math.round(h.windSpd)} km/h`;
+    part('open').innerHTML = player.layer === 'wind' ? ''
+      : `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>`;
+    const blow = part('wind'), side = windDirComp(h.windDir, offshoreOf(profileForHour(c.break, h)));
+    blow.hidden = false;
+    // forecasts name the direction wind comes from; the arrow points where it's going
+    part('arrow').setAttribute('transform', `rotate(${Math.round(h.windDir + 180) % 360} 20 20)`);
+    blow.querySelector('b').textContent = wind;
+    blow.querySelector('span').textContent = `${side.text} wind`;
     const pin = part('pin');
-    pin.hidden = false;
-    pin.style.left = `${map.pin[0] * 100}%`;
-    pin.style.top = `${map.pin[1] * 100}%`;
-    pin.classList.toggle('flip', map.pin[0] < 0.5);
     pin.querySelector('b').innerHTML = `${esc(c.break.name)}${player.layer === 'wind' ? '' : `<span>${shelterText(player.share(map.pin))}</span>`}`;
+    placeName();
     part('time').textContent = fmtTime(h.time);
     slider.setAttribute('aria-valuetext', `${fmtTime(h.time)}, swell ${swell}, wind ${wind}`);
     paintKey(h);
   };
+  const paintView = ({ zoom, x, y }) => {
+    const pin = part('pin'), left = (map.pin[0] - x) * zoom, top = (map.pin[1] - y) * zoom;
+    pin.hidden = left < 0 || top < 0 || left > 1 || top > 1;
+    pin.style.left = `${left * 100}%`;
+    pin.style.top = `${top * 100}%`;
+    placeName();
+    const share = m => m / SpotMap.PHOTO_M * zoom, long = [1000, 500, 250, 100].find(m => share(m) <= 0.3);
+    part('scale').style.width = `${share(long) * 100}%`;
+    part('scale').textContent = long === 1000 ? '1 km' : `${long} m`;
+    part('in').disabled = zoom >= SpotMap.MAX_ZOOM;
+    part('out').disabled = zoom <= 1;
+  };
   const paintPlay = () => {
+    part('play').hidden = player.layer === 'wind';      // nothing moves on the wind map
     part('play').textContent = player.playing ? '❚❚' : '▶';
     part('play').setAttribute('aria-label', player.playing ? 'Pause the animation' : 'Play the animation');
   };
@@ -2368,6 +2416,16 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   player.setLayer(PREFS.mapLayer);
   showHour();
   paintPlay();
+  player.onView = paintView;
+  paintView(player.view);
+  // the buttons zoom in on the spot while it's in sight, otherwise on the middle
+  const zoomBy = factor => {
+    const { zoom, x, y } = player.view, next = zoom * factor;
+    const spot = { x: (map.pin[0] - x) * zoom, y: (map.pin[1] - y) * zoom };
+    player.zoomTo(next < 1.1 ? 1 : next, part('pin').hidden ? undefined : spot);
+  };
+  part('in').onclick = () => zoomBy(1.6);
+  part('out').onclick = () => zoomBy(1 / 1.6);
   part('wait').hidden = true;
 
   let settle;
@@ -2386,6 +2444,7 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
     });
     player.setLayer(PREFS.mapLayer);
     showHour();
+    paintPlay();
   });
 }
 
