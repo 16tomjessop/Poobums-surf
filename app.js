@@ -46,7 +46,7 @@ const BASE_BREAKS = [
     lat: -29.8688, lon: 31.0492, facing: 95, minH: 0.5, idealH: 1.4, maxH: 2.8,
     note: 'Ocean Eye spot. Sheltered Durban beach break near the harbour entrance.' },
   { id: 'bogbay', name: 'Bog Bay', region: 'Kwa-Zulu Natal', zone: 'North Coast', oceanEye: 'bog-bay', camStatus: 'Online',
-    lat: -29.1555, lon: 31.2345, facing: 115, minH: 0.7, idealH: 1.7, maxH: 3.2,
+    lat: -29.6000, lon: 31.1700, facing: 115, minH: 0.7, idealH: 1.7, maxH: 3.2,
     note: 'Ocean Eye spot. North Coast beach/reef stretch; more exposed to E/SE swell.' },
   { id: 'lamercysouth', name: 'La Mercy South', region: 'Kwa-Zulu Natal', zone: 'North Coast', oceanEye: 'la-mercy-south', camStatus: 'Online',
     lat: -29.6415, lon: 31.1310, facing: 112, minH: 0.6, idealH: 1.6, maxH: 3.1,
@@ -662,6 +662,7 @@ function loadPrefs() {
     order,
     favs,
     tableView: p.tableView === 'numbers' ? 'numbers' : 'words',
+    mapLayer: ['swell', 'wind', 'both'].includes(p.mapLayer) ? p.mapLayer : 'swell',
   };
 }
 function syncPrefsWithBreaks() {
@@ -1742,6 +1743,7 @@ function renderBreaks() {
 
   list.querySelectorAll('.break-card').forEach(card => {
     const id = card.dataset.id;
+    if (STAT_DETAIL?.id === id) mountSpotMap(card, STAT_DETAIL);
     card.querySelector('.spot-open').onclick = () => {
       // keep the tapped row where it is, even when a card above it closes
       const top = card.getBoundingClientRect().top;
@@ -1866,6 +1868,7 @@ function renderDetail(c, b, cur, isToday, day) {
 
   return `
     <div class="detail">
+      ${spotMapPanel(b)}
       ${stats}
       ${renderSpotOverview(c, b, cur, day, tide)}
       ${camPanel(b)}
@@ -2273,6 +2276,117 @@ function camPanel(b) {
     <div class="cam">
       <button class="cam-btn primary" data-popcam="${url}">📹 Watch Ocean Eye Cams</button>
     </div>`;
+}
+
+/* ------------------------- animated spot map ----------------------------- */
+
+const hasSpotMap = b => BASE_BREAKS.some(s => s.id === b.id);
+const MAP_LAYERS = [['swell', 'Swell'], ['wind', 'Wind'], ['both', 'Both']];
+
+function spotMapPanel(b) {
+  if (!hasSpotMap(b)) return '';
+  return `
+    <section class="spot-map" data-spot-map aria-label="Swell and wind map">
+      <div class="map-head">
+        <h3>Swell and wind map</h3>
+        <div class="seg" role="group" aria-label="Show on the map">
+          ${MAP_LAYERS.map(([key, label]) => `<button class="seg-btn ${PREFS.mapLayer === key ? 'on' : ''}" type="button"
+            data-map-layer="${key}" aria-pressed="${PREFS.mapLayer === key}">${label}</button>`).join('')}
+        </div>
+      </div>
+      <div class="map-box">
+        <img src="maps/${b.id}.webp" alt="Satellite photo of the coast around ${esc(b.name)}, north up" />
+        <canvas aria-hidden="true"></canvas>
+        <div class="map-open" data-map-open></div>
+        <div class="map-pin" data-map-pin hidden><i></i><b></b></div>
+        <div class="map-scale" style="width:${(100000 / SpotMap.PHOTO_M).toFixed(2)}%">1 km</div>
+        <button class="map-play" type="button" data-map-play></button>
+        <div class="map-wait" data-map-wait>Working out the swell…</div>
+      </div>
+      <div class="map-key" data-map-key></div>
+      <label class="map-time"><output data-map-time></output>
+        <input type="range" min="0" step="1" data-map-hour aria-label="Hour shown on the map" /></label>
+      <p class="map-note">Forecast swell and wind, bent and blocked by the land around this spot. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
+    </section>`;
+}
+
+/* How much of the open-sea swell gets to the spot. Words, not metres, because the
+   seabed close to shore isn't known well enough for a number. */
+function shelterText(share) {
+  if (share == null) return '';
+  if (share >= 0.8) return 'Gets nearly all the swell';
+  if (share >= 0.55) return 'Gets most of the swell';
+  if (share >= 0.3) return 'Partly sheltered';
+  return 'Mostly sheltered';
+}
+
+/* Start the open card's map. The player stops by itself when the card is redrawn. */
+async function mountSpotMap(card, { card: c, hours, cur }) {
+  const box = card.querySelector('[data-spot-map]');
+  if (!box || !hours.length) return;
+  const part = name => box.querySelector(`[data-map-${name}]`);
+  let map;
+  try { map = await SpotMap.loadSpot(c.break.id); }
+  catch (e) { part('wait').textContent = "No map to show here. Check your connection and open the spot again."; return; }
+  if (!box.isConnected) return;
+  await new Promise(done => setTimeout(done, 30));   // let the photo show before the sums
+  if (!box.isConnected) return;
+
+  const player = new SpotMap.Player(box, map);
+  const slider = part('hour');
+  slider.max = hours.length - 1;
+  slider.value = Math.max(0, hours.findIndex(h => h.time === cur.time));
+
+  const paintKey = h => {
+    const swell = `<div><span>Swell</span><i style="background:${SpotMap.swellKey}"></i><span>0 to ${(h.swellH * 1.1).toFixed(1)} m</span></div>`;
+    const wind = `<div><span>Wind</span><i style="background:${SpotMap.windKey}"></i><span>0 to ${Math.round(h.windSpd * 1.15)} km/h</span></div>`;
+    part('key').innerHTML = player.layer === 'wind' ? wind
+      : player.layer === 'both' ? `${swell}<div class="map-key-wind">Orange arrows: wind</div>` : swell;
+  };
+  const showHour = () => {
+    const h = hours[+slider.value];
+    player.show({ from: h.swellDir, period: h.swellPer }, { from: h.windDir, speed: h.windSpd });
+    const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
+    const wind = `${Math.round(h.windSpd)} km/h ${compass(h.windDir)}`;
+    part('open').innerHTML = `${player.layer !== 'wind' ? `<b>${swell}</b><span>Open sea swell</span>` : ''}
+      ${player.layer !== 'swell' ? `<b>${wind}</b><span>Forecast wind</span>` : ''}`;
+    const pin = part('pin');
+    pin.hidden = false;
+    pin.style.left = `${map.pin[0] * 100}%`;
+    pin.style.top = `${map.pin[1] * 100}%`;
+    pin.classList.toggle('flip', map.pin[0] < 0.5);
+    pin.querySelector('b').innerHTML = `${esc(c.break.name)}${player.layer === 'wind' ? '' : `<span>${shelterText(player.share(map.pin))}</span>`}`;
+    part('time').textContent = fmtTime(h.time);
+    slider.setAttribute('aria-valuetext', `${fmtTime(h.time)}, swell ${swell}, wind ${wind}`);
+    paintKey(h);
+  };
+  const paintPlay = () => {
+    part('play').textContent = player.playing ? '❚❚' : '▶';
+    part('play').setAttribute('aria-label', player.playing ? 'Pause the animation' : 'Play the animation');
+  };
+
+  player.setLayer(PREFS.mapLayer);
+  showHour();
+  paintPlay();
+  part('wait').hidden = true;
+
+  let settle;
+  slider.oninput = () => {
+    part('time').textContent = fmtTime(hours[+slider.value].time);
+    clearTimeout(settle);
+    settle = setTimeout(showHour, 70);
+  };
+  part('play').onclick = () => { player.setPlaying(!player.playing); paintPlay(); };
+  box.querySelectorAll('[data-map-layer]').forEach((btn, i, all) => btn.onclick = () => {
+    PREFS.mapLayer = btn.dataset.mapLayer;
+    savePrefs();
+    all.forEach(x => {
+      x.classList.toggle('on', x === btn);
+      x.setAttribute('aria-pressed', String(x === btn));
+    });
+    player.setLayer(PREFS.mapLayer);
+    showHour();
+  });
 }
 
 /* SVG tide curve for the day, with high/low markers and a "now" line. */

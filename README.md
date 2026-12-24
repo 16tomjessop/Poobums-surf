@@ -85,6 +85,29 @@ When the app disagrees with what you see in the water, edit the numbers:
 All logic lives in the rating functions at the top of `app.js`
 (`windQuality`, `sizeQuality`, `dirQuality`, `periodQuality`, `rate`).
 
+## Swell and wind maps
+
+Open a spot to see its satellite map, with moving streaks for swell and arrows for
+wind. Switch between **Swell**, **Wind** and **Both**, and drag the slider through the
+daylight hours. The forecast gives one swell and one wind for the open sea; `maps.js`
+works out what the land does to them:
+
+- **Swell** is carried in from about 5 km out. Land blocks it, shallow water bends,
+  slows and lifts it, and it spreads into the shadow behind a headland.
+- **Wind** is steered around high ground and slowed in the lee of it.
+
+It is an estimate for reading a spot's shape, and doesn't change the ratings. Close to
+shore the seabed is a fitted beach slope, so reefs and sandbanks aren't in it.
+
+The files in `maps/` come from `tools/spot-maps/build.py`. After adding a spot to
+`BREAKS` or moving one, run it with that spot's id and copy `maps/` to the iOS app's
+`Web/` folder. Spots without a map file show a message instead.
+
+Photos contain modified Copernicus Sentinel data 2024–2026. Land heights are from the
+Copernicus DEM (© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018,
+provided under COPERNICUS by the European Union and ESA; all rights reserved). Sea
+depths are from Terrain Tiles on AWS (ETOPO1, NOAA).
+
 ## Breaks included
 
 The app includes the Ocean Eye spot catalogue across KwaZulu-Natal, Eastern Cape,
