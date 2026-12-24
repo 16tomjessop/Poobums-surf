@@ -38,7 +38,10 @@ OUTER_N, OUTER_DX = 200, 104
 YEARS = (2024, 2025, 2026)
 
 # Where the map should sit when the forecast point in app.js isn't by the break.
-PLACE = {'stfrancisbay': dict(lat=-34.1775, lon=24.8435, facing=50, snap=False)}   # Bruce's Beauties side
+PLACE = {
+    'stfrancisbay': dict(lat=-34.1775, lon=24.8435, facing=50, snap=False),    # Bruce's Beauties side
+    'ndesinganepoint': dict(snap=False),    # placed by hand, already exact
+}
 GLINT = {'pajezanzibar'}        # sun glint looks like land here, so trust the height map offshore
 
 

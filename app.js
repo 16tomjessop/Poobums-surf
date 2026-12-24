@@ -91,7 +91,7 @@ const BASE_BREAKS = [
     lat: -30.2870, lon: 30.7560, facing: 130, minH: 0.7, idealH: 1.8, maxH: 3.5,
     note: 'Ocean Eye spot. Beach + rivermouth banks. SE groundswell, NW/W offshore.' },
   { id: 'ndesinganepoint', name: 'Ndesingane Point', region: 'Kwa-Zulu Natal', zone: 'South Coast',
-    lat: -30.43333, lon: 30.65000, facing: 130, minH: 0.7, idealH: 1.8, maxH: 3.5,
+    lat: -30.42818, lon: 30.67403, facing: 130, minH: 0.7, idealH: 1.8, maxH: 3.5,
     note: 'Forecast-only South Coast point near Bazley Beach; sometimes spelled Ndasingane. Tune against local checks.' },
   { id: 'thespot', name: 'The Spot', region: 'Kwa-Zulu Natal', zone: 'South Coast',
     lat: -30.53349, lon: 30.60782, facing: 125, bestSwell: 160, offshore: 290, minH: 1.0, idealH: 2.0, maxH: 3.8,
