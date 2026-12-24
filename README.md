@@ -87,13 +87,17 @@ All logic lives in the rating functions at the top of `app.js`
 
 ## Swell and wind maps
 
-Open a spot to see its satellite map, with moving streaks for swell and arrows for
-wind. Switch between **Swell**, **Wind** and **Both**, and drag the slider through the
+Open a spot to see its satellite map, with moving wave lines for swell and arrows
+for wind. Switch between **Swell**, **Wind** and **Both**, and drag the slider through the
 daylight hours. The forecast gives one swell and one wind for the open sea; `maps.js`
 works out what the land does to them:
 
 - **Swell** is carried in from about 5 km out. Land blocks it, shallow water bends,
   slows and lifts it, and it spreads into the shadow behind a headland.
+- **Swell period** sets the pattern. Crests are spaced in proportion to the real
+  wavelength (drawn 1.6 times wider, and moving 8 times faster than life). From 13 s up
+  they run in clean lines; towards 5 s they break up and scatter. That reads the period
+  only, not wind chop or a second swell.
 - **Wind** is steered around high ground and slowed in the lee of it.
 
 It is an estimate for reading a spot's shape, and doesn't change the ratings. Close to
