@@ -661,6 +661,7 @@ function loadPrefs() {
     regionFilter: p.regionFilter || 'all',
     order,
     favs,
+    tableView: p.tableView === 'numbers' ? 'numbers' : 'words',
   };
 }
 function syncPrefsWithBreaks() {
@@ -1786,6 +1787,24 @@ function renderBreaks() {
       card.querySelector('[data-cell-read]').innerHTML = again ? CELL_HINT
         : cellReadout(c.break, c.dayHours.find(h => h.time === time), key);
     });
+    // switch the hour-by-hour table between words and numbers
+    const viewBtns = card.querySelectorAll('[data-table-view]');
+    viewBtns.forEach(btn => btn.onclick = () => {
+      const view = btn.dataset.tableView;
+      if (view === PREFS.tableView) return;
+      const from = card.querySelector(`[data-table="${PREFS.tableView}"]`);
+      const to = card.querySelector(`[data-table="${view}"]`);
+      const along = from.scrollLeft / ((from.scrollWidth - from.clientWidth) || 1);
+      PREFS.tableView = view;
+      savePrefs();
+      from.hidden = true;
+      to.hidden = false;
+      to.scrollLeft = along * (to.scrollWidth - to.clientWidth);   // stay near the same hours
+      viewBtns.forEach(x => {
+        x.classList.toggle('on', x === btn);
+        x.setAttribute('aria-pressed', String(x === btn));
+      });
+    });
     // let the cam link open in a new tab without toggling the card
     const cam = card.querySelector('[data-cam]');
     if (cam) cam.onclick = e => e.stopPropagation();
@@ -1836,28 +1855,7 @@ function renderDetail(c, b, cur, isToday, day) {
   /* --- tide mini-graph for the day --- */
   const tide = tideGraph(c, cur, isToday);
 
-  /* --- hour-by-hour table, TRANSPOSED so time runs along the x-axis (factors as
-         rows), matching the factor matrix --- */
-  const thours = daylightHours(c, day);
-  const tcomps = thours.map(h => components(b, h));
-  const thead = `<tr><th class="rl">Time</th>${thours.map(h => `<th>${fmtTime(h.time)}</th>`).join('')}</tr>`;
-  const trow = (label, key) =>
-    `<tr><td class="rl">${label}</td>${tcomps.map(x => `<td class="${x[key].cls}">${x[key].text}</td>`).join('')}</tr>`;
-  const table = `
-    <div class="hr-table-wrap">
-      <table class="hr-table hr-wide">
-        <thead>${thead}</thead>
-        <tbody>
-          ${trow('Size', 'size')}
-          ${trow('Wind', 'windDir')}
-          ${trow('Speed', 'windSpd')}
-          ${trow('Swell', 'peel')}
-          ${trow('Surface', 'clean')}
-          ${trow('Spacing', 'spacing')}
-          <tr><td class="rl">Tide</td>${thours.map(h => `<td>${tideText(h)}</td>`).join('')}</tr>
-        </tbody>
-      </table>
-    </div>`;
+  const table = hourTable(b, daylightHours(c, day));
 
   /* --- conditions-through-the-day graph + factor breakdown --- */
   const graph = qualityGraph(c, b, day, cur, isToday);
@@ -1873,7 +1871,6 @@ function renderDetail(c, b, cur, isToday, day) {
       ${camPanel(b)}
       ${graph}
       ${matrix}
-      <div class="detail-sub">Hour by hour</div>
       ${table}
       <div class="detail-meta">
         <div><b>Faces</b> ${compass(profileForHour(b, cur).facing)} (${Math.round(profileForHour(b, cur).facing)}°) · <b>Offshore</b> ${compass(offshoreOf(profileForHour(b, cur)))}${profileForHour(b, cur).bestSwell != null ? ` · <b>Best swell</b> ${compass(profileForHour(b, cur).bestSwell)}` : ''} ${daylight ? '· ' + daylight : ''}</div>
@@ -2155,7 +2152,6 @@ function factorMatrix(c, b, day) {
   if (hours.length < 3) return '';
   const scores = hours.map(h => factorScores(b, h));
   const N = hours.length;
-  const rows = Object.entries(FACTOR_LABELS).map(([key, label]) => ({ key, label }));
   const cell = (key, label, h, sc) => {
     const picked = STATE.cell?.id === b.id && STATE.cell.key === key && STATE.cell.time === h.time;
     const tide = key === 'tide';
@@ -2164,15 +2160,15 @@ function factorMatrix(c, b, day) {
       aria-pressed="${picked}" aria-label="${label} ${fmtTime(h.time)}, ${tide ? tideText(h) : cls}">${tide ? h.tideState?.arrow || '' : ''}</button>`;
   };
   const head = hours.map(h => `<div class="gm-h">${+h.time.slice(11, 13)}</div>`).join('');
-  const body = rows.map(r =>
-    `<div class="gm-label">${r.label}</div>` +
-    hours.map((h, i) => cell(r.key, r.label, h, scores[i])).join('')
-  ).join('');
+  const body = FACTOR_GROUPS.map(group => group.map(({ key, label }) =>
+    `<div class="gm-label">${label}</div>` +
+    hours.map((h, i) => cell(key, label, h, scores[i])).join('')
+  ).join('')).join('<div class="gm-gap"></div>');
   const pickedHour = STATE.cell?.id === b.id && hours.find(h => h.time === STATE.cell.time);
   return `
     <div class="detail-sub">Factor by factor</div>
     <div class="go-matrix-wrap">
-      <div class="go-matrix" style="grid-template-columns:58px repeat(${N},minmax(26px,1fr))">
+      <div class="go-matrix" style="grid-template-columns:66px repeat(${N},minmax(26px,1fr))">
         <div class="gm-corner"></div>${head}
         ${body}
       </div>
@@ -2181,24 +2177,79 @@ function factorMatrix(c, b, day) {
     <div class="go-legend"><span class="lg best"></span>best <span class="lg good"></span>good <span class="lg ok"></span>ok <span class="lg watch"></span>watch <span class="lg poor"></span>poor <span class="lg-note">Scan down a column to see what's limiting it. Tide isn't rated: darker blue is higher water, arrows show which way it's moving.</span></div>`;
 }
 
-const FACTOR_LABELS = { wind: 'Wind', speed: 'Speed', swell: 'Swell', surface: 'Surface',
-  spacing: 'Spacing', size: 'Size', tide: 'Tide' };
+const degrees = v => `${compass(v)} ${Math.round(v) % 360}°`;
+const windChop = h => Math.max(0, h.waveH - h.swellH);
+
+/* The factors in reading order, grouped by swell, wind and tide. The grid and both
+   versions of the hour-by-hour table share this, so their rows always line up.
+   `word` picks the readout from components(); `number` is the value behind it, with
+   its unit on the row label so the cells stay quick to scan. */
+const FACTOR_GROUPS = [
+  [
+    { key: 'size',    label: 'Swell size', word: 'size',    unit: 'm',      number: h => h.swellH.toFixed(1) },
+    { key: 'swell',   label: 'Swell dir',  word: 'peel',    unit: '',       number: h => degrees(h.swellDir) },
+    { key: 'spacing', label: 'Spacing',    word: 'spacing', unit: 's',      number: h => h.swellPer.toFixed(1) },
+  ],
+  [
+    { key: 'speed',   label: 'Wind speed', word: 'windSpd', unit: 'km/h',   number: h => Math.round(h.windSpd) },
+    { key: 'wind',    label: 'Wind dir',   word: 'windDir', unit: '',       number: h => degrees(h.windDir) },
+    { key: 'surface', label: 'Surface',    word: 'clean',   unit: 'm chop', number: h => windChop(h).toFixed(1) },
+  ],
+  [
+    { key: 'tide',    label: 'Tide',       word: null,      unit: 'm',
+      number: h => h.tide == null ? '—' : tideHeight(h.tide).replace(' m', '') },
+  ],
+];
+const FACTOR_LABELS = Object.fromEntries(FACTOR_GROUPS.flat().map(f => [f.key, f.label]));
+
+/* HOUR BY HOUR — time runs along the x-axis and factors are rows, matching the grid.
+   Both versions are drawn and one is hidden, so switching doesn't redraw the card. */
+function hourTable(b, hours) {
+  const comps = hours.map(h => components(b, h));
+  const head = `<tr><th class="rl">Time</th>${hours.map(h => `<th>${fmtTime(h.time)}</th>`).join('')}</tr>`;
+  const version = view => {
+    const numbers = view === 'numbers';
+    const row = f => {
+      const unit = numbers && f.unit ? ` <small>${f.unit}</small>` : '';
+      const cells = hours.map((h, i) => {
+        const word = f.word ? comps[i][f.word] : { text: tideText(h), cls: '' };
+        return `<td class="${word.cls}">${numbers ? f.number(h) : word.text}</td>`;
+      }).join('');
+      return `<tr><td class="rl">${f.label}${unit}</td>${cells}</tr>`;
+    };
+    return `
+    <div class="hr-table-wrap" data-table="${view}" ${PREFS.tableView === view ? '' : 'hidden'}>
+      <table class="hr-table hr-wide ${view}">
+        <thead>${head}</thead>
+        ${FACTOR_GROUPS.map(group => `<tbody>${group.map(row).join('')}</tbody>`).join('')}
+      </table>
+    </div>`;
+  };
+  const tab = (view, label) => `<button class="seg-btn ${PREFS.tableView === view ? 'on' : ''}" type="button"
+    data-table-view="${view}" aria-pressed="${PREFS.tableView === view}">${label}</button>`;
+  return `
+    <div class="hr-head">
+      <div class="detail-sub">Hour by hour</div>
+      <div class="seg" role="group" aria-label="Show the table in">${tab('words', 'Words')}${tab('numbers', 'Numbers')}</div>
+    </div>
+    ${version('words')}${version('numbers')}`;
+}
+
 const CELL_HINT = 'Tap any square to see its numbers.';
 
 /* The numbers behind one square of the factor grid. */
 function cellReadout(b, h, key) {
   const p = profileForHour(b, h), co = components(b, h);
   const offshore = offshoreOf(p);
-  const deg = v => `${compass(v)} ${Math.round(v) % 360}°`;
   const kmh = v => `${Math.round(v)} km/h`;
   const read = {
-    wind:    () => [deg(h.windDir), co.windDir.text,
-      `${Math.round(angleDiff(h.windDir, offshore))}° away from straight offshore (${deg(offshore)})`],
+    wind:    () => [degrees(h.windDir), co.windDir.text,
+      `${Math.round(angleDiff(h.windDir, offshore))}° away from straight offshore (${degrees(offshore)})`],
     speed:   () => [kmh(h.windSpd), co.windSpd.text.split(' · ')[0], `Gusting ${kmh(h.gust)}`],
-    swell:   () => [deg(h.swellDir), co.peel.text,
+    swell:   () => [degrees(h.swellDir), co.peel.text,
       `${Math.round(angleDiff(h.swellDir, p.facing))}° off straight onto the beach, ${h.swellPer.toFixed(1)} s period`],
-    surface: () => [`${Math.max(0, h.waveH - h.swellH).toFixed(1)} m wind chop`, co.clean.text,
-      `Wind ${deg(h.windDir)} at ${kmh(h.windSpd)}`],
+    surface: () => [`${windChop(h).toFixed(1)} m wind chop`, co.clean.text,
+      `Wind ${degrees(h.windDir)} at ${kmh(h.windSpd)}`],
     spacing: () => [`${h.swellPer.toFixed(1)} s`, co.spacing.text, 'Time between waves'],
     size:    () => [`${h.swellH.toFixed(1)} m swell`, co.size.text,
       `About ${faceHeight(h.swellH, h.swellPer).toFixed(1)} m wave faces`],
