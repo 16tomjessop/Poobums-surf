@@ -100,6 +100,10 @@ swell for the open sea; `maps.js` works out what the land does to it:
   they run in clean lines; towards 5 s they break up and scatter. That reads the period
   only, not wind chop or a second swell.
 
+The bending was checked against swell lines measured in 41 Sentinel-2 photos of nine spots.
+Headings match to about 8° on average. How much swell reaches a spot hasn't been checked.
+The Durban piers are drawn from a satellite composite and don't block swell.
+
 It is an estimate for reading a spot's shape, and doesn't change the ratings. Close to
 shore the seabed is a fitted beach slope, so reefs and sandbanks aren't in it.
 

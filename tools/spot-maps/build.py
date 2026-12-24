@@ -43,6 +43,14 @@ PLACE = {
     'ndesinganepoint': dict(snap=False),    # placed by hand, already exact
     'umzumbe': dict(snap=False),
 }
+# Beaches steeper than the coarse depths show, going by how little the swell bends there.
+DEEPER = {'llandudno': 2.8}
+# Shore end and sea end, read off a sharpened Sentinel-2 composite, good to about 10 m.
+PIERS = {
+    'Bay of Plenty Pier': ((-29.84769, 31.03804), (-29.84753, 31.03980)),
+    'North Beach Pier': ((-29.85032, 31.03882), (-29.85019, 31.04084)),
+    'New Pier': ((-29.85296, 31.04019), (-29.85278, 31.04187)),
+}
 GLINT = {'pajezanzibar'}        # sun glint looks like land here, so trust the height map offshore
 
 
@@ -116,15 +124,28 @@ def coarse_depth(at, half, res, zoom=10):
     return np.maximum(-map_coordinates(m, grid, order=1, mode='nearest'), 0)
 
 
-def sea_depth(sea, res, at, half):
+def sea_depth(sea, res, at, half, deeper=1):
     off = edt(sea) * res - res * 0.4
     known = coarse_depth(at, half, res)
-    ring = sea & (abs(off - 1000) < 150)
-    at_1km = np.clip(np.median(known[ring]) if ring.any() else 12, 8, 26)
+    def around(metres):
+        ring = sea & (abs(off - metres) < 150)
+        return np.median(known[ring]) if ring.any() else 12
+    # Cells near the shore are averaged with land and read too shallow, so the depth 3 km
+    # out sets a floor. Swell lines in satellite photos agree better with that.
+    at_1km = np.clip(max(around(1000), min(20, around(3000))), 8, 26) * deeper
     beach = at_1km * (np.maximum(off, res * 0.3) / 1000) ** (2 / 3)
     known = gaussian_filter(np.where(sea, known, 0), 2) / np.maximum(gaussian_filter(sea.astype(float), 2), 0.05)
     t = np.clip((off - 800) / 1500, 0, 1)
     return np.where(sea, np.clip(beach * (1 - t) + np.maximum(known, beach * 0.6) * t, 0.5, 400), 0)
+
+
+def piers_on(at):
+    """Piers in the photo, as shares of its width and height."""
+    def share(lat, lon):
+        return [round(0.5 + (lon - at[1]) * 111320 * math.cos(math.radians(at[0])) / PHOTO, 5),
+                round(0.5 - (lat - at[0]) * 110900 / PHOTO, 5)]
+    lines = {name: [share(*end) for end in ends] for name, ends in PIERS.items()}
+    return [dict(name=n, line=l) for n, l in lines.items() if all(0 < v < 1 for end in l for v in end)]
 
 
 def encode(sea, depth, height):
@@ -236,11 +257,15 @@ def build(spot):
     near = blocks(sea) > 0.5
     wide = land_height(at, OUTER_N * OUTER_DX / 2, OUTER_DX)
     wide_sea = open_sea(wide)
+    deeper = DEEPER.get(spot['id'], 1)
     data = dict(
-        o=encode(wide_sea, sea_depth(wide_sea, OUTER_DX, at, OUTER_N * OUTER_DX / 2), wide),
-        i=encode(near, sea_depth(near, INNER_DX, at, PHOTO / 2), blocks(fine)),
+        o=encode(wide_sea, sea_depth(wide_sea, OUTER_DX, at, OUTER_N * OUTER_DX / 2, deeper), wide),
+        i=encode(near, sea_depth(near, INNER_DX, at, PHOTO / 2, deeper), blocks(fine)),
         m='data:image/png;base64,' + base64.b64encode(png.getvalue()).decode(),
         pin=[round(0.5 - 900 * math.sin(a) / PHOTO, 4), round(0.5 + 900 * math.cos(a) / PHOTO, 4)])
+    piers = piers_on(at)
+    if piers:
+        data['piers'] = piers
     (OUT / f"{spot['id']}.js").write_text(
         f"(window.SPOT_MAPS=window.SPOT_MAPS||{{}})[{json.dumps(spot['id'])}]={json.dumps(data, separators=(',', ':'))};\n")
 
