@@ -2299,14 +2299,23 @@ function spotMapPanel(b) {
         <canvas aria-hidden="true"></canvas>
         <div class="map-open" data-map-open></div>
         <div class="map-pin" data-map-pin hidden><i></i><b></b></div>
-        <div class="map-scale" style="width:${(100000 / SpotMap.PHOTO_M).toFixed(2)}%">1 km</div>
+        <div class="map-wind" data-map-wind hidden>
+          <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18.5"/><text x="20" y="8.5">N</text>
+            <path data-map-arrow d="M20 9 L27 21 L22 19.5 L22 31 L18 31 L18 19.5 L13 21 Z"/></svg>
+          <div><b></b><span></span></div>
+        </div>
+        <div class="map-scale" data-map-scale></div>
+        <div class="map-zoom">
+          <button type="button" data-map-in aria-label="Zoom in">+</button>
+          <button type="button" data-map-out aria-label="Zoom out">−</button>
+        </div>
         <button class="map-play" type="button" data-map-play></button>
         <div class="map-wait" data-map-wait>Working out the swell…</div>
       </div>
       <div class="map-key" data-map-key></div>
       <label class="map-time"><output data-map-time></output>
         <input type="range" min="0" step="1" data-map-hour aria-label="Hour shown on the map" /></label>
-      <p class="map-note">White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. Swell and wind are bent and blocked by the land around this spot. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
+      <p class="map-note">Pinch or double tap to zoom, and drag to move around. White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. Swell and wind are bent and blocked by the land around this spot. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
     </section>`;
 }
 
@@ -2347,18 +2356,32 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
     const h = hours[+slider.value];
     player.show({ from: h.swellDir, period: h.swellPer }, { from: h.windDir, speed: h.windSpd });
     const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
-    const wind = `${Math.round(h.windSpd)} km/h ${compass(h.windDir)}`;
-    part('open').innerHTML = `${player.layer !== 'wind' ? `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>` : ''}
-      ${player.layer !== 'swell' ? `<b>${wind}</b><span>Forecast wind</span>` : ''}`;
+    const wind = `${compass(h.windDir)} ${Math.round(h.windSpd)} km/h`;
+    part('open').innerHTML = player.layer === 'wind' ? ''
+      : `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>`;
+    const blow = part('wind'), side = windDirComp(h.windDir, offshoreOf(profileForHour(c.break, h)));
+    blow.hidden = false;
+    // forecasts name the direction wind comes from; the arrow points where it's going
+    part('arrow').setAttribute('transform', `rotate(${Math.round(h.windDir + 180) % 360} 20 20)`);
+    blow.querySelector('b').textContent = wind;
+    blow.querySelector('span').textContent = `${side.text} wind`;
     const pin = part('pin');
-    pin.hidden = false;
-    pin.style.left = `${map.pin[0] * 100}%`;
-    pin.style.top = `${map.pin[1] * 100}%`;
-    pin.classList.toggle('flip', map.pin[0] < 0.5);
     pin.querySelector('b').innerHTML = `${esc(c.break.name)}${player.layer === 'wind' ? '' : `<span>${shelterText(player.share(map.pin))}</span>`}`;
     part('time').textContent = fmtTime(h.time);
     slider.setAttribute('aria-valuetext', `${fmtTime(h.time)}, swell ${swell}, wind ${wind}`);
     paintKey(h);
+  };
+  const paintView = ({ zoom, x, y }) => {
+    const pin = part('pin'), left = (map.pin[0] - x) * zoom, top = (map.pin[1] - y) * zoom;
+    pin.hidden = left < 0 || top < 0 || left > 1 || top > 1;
+    pin.style.left = `${left * 100}%`;
+    pin.style.top = `${top * 100}%`;
+    pin.classList.toggle('flip', left < 0.5);
+    const share = m => m / SpotMap.PHOTO_M * zoom, long = [1000, 500, 250, 100].find(m => share(m) <= 0.3);
+    part('scale').style.width = `${share(long) * 100}%`;
+    part('scale').textContent = long === 1000 ? '1 km' : `${long} m`;
+    part('in').disabled = zoom >= SpotMap.MAX_ZOOM;
+    part('out').disabled = zoom <= 1;
   };
   const paintPlay = () => {
     part('play').textContent = player.playing ? '❚❚' : '▶';
@@ -2368,6 +2391,16 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   player.setLayer(PREFS.mapLayer);
   showHour();
   paintPlay();
+  player.onView = paintView;
+  paintView(player.view);
+  // the buttons zoom in on the spot while it's in sight, otherwise on the middle
+  const zoomBy = factor => {
+    const { zoom, x, y } = player.view, next = zoom * factor;
+    const spot = { x: (map.pin[0] - x) * zoom, y: (map.pin[1] - y) * zoom };
+    player.zoomTo(next < 1.1 ? 1 : next, part('pin').hidden ? undefined : spot);
+  };
+  part('in').onclick = () => zoomBy(1.6);
+  part('out').onclick = () => zoomBy(1 / 1.6);
   part('wait').hidden = true;
 
   let settle;

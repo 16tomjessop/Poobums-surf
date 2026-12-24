@@ -89,7 +89,8 @@ All logic lives in the rating functions at the top of `app.js`
 
 Open a spot to see its satellite map, with moving wave lines for swell and arrows
 for wind. Switch between **Swell**, **Wind** and **Both**, and drag the slider through the
-daylight hours. The forecast gives one swell and one wind for the open sea; `maps.js`
+daylight hours. Pinch, double tap or use the + and − buttons to zoom up to 5 times, and drag to
+move around. The badge in the bottom left points the way the forecast wind is blowing. The forecast gives one swell and one wind for the open sea; `maps.js`
 works out what the land does to them:
 
 - **Swell** is carried in from about 5 km out. Land blocks it, shallow water bends,

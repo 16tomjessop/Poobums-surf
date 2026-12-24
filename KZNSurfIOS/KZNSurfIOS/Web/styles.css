@@ -1441,8 +1441,27 @@ body {
   background: rgba(8, 26, 34, 0.78); color: #fff; font-size: 12px; line-height: 1.5; }
 .map-pin b span { display: block; font-size: 11px; font-weight: 500; line-height: 1.3; color: #d4e2e0; }
 .map-pin.flip b { right: auto; left: 11px; }
-.map-scale { position: absolute; left: 12px; bottom: 12px; padding-bottom: 2px; border-bottom: 2px solid #fff;
+.map-box { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.map-box.zoomed { touch-action: none; cursor: grab; }
+.map-box img { transform-origin: 0 0; -webkit-user-drag: none; pointer-events: none; }
+.map-open, .map-pin, .map-wind, .map-scale { pointer-events: none; }
+.map-wind { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px;
+  padding: 5px 10px 5px 5px; border-radius: 26px; background: rgba(8, 26, 34, 0.78); color: #fff; }
+.map-wind[hidden] { display: none; }
+.map-wind svg { width: 42px; height: 42px; display: block; }
+.map-wind circle { fill: none; stroke: rgba(255, 255, 255, 0.35); stroke-width: 1.5; }
+.map-wind text { fill: #d4e2e0; font-size: 7px; font-weight: 700; text-anchor: middle; }
+.map-wind path { fill: #ffc45c; }
+.map-wind b { display: block; font-size: 13px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.map-wind span { display: block; font-size: 11px; line-height: 1.3; color: #d4e2e0; }
+.map-scale { position: absolute; right: 62px; bottom: 14px; padding-bottom: 2px; border-bottom: 2px solid #fff;
   color: #fff; font-size: 11px; font-weight: 700; text-align: center; text-shadow: 0 1px 3px #000; }
+.map-zoom { position: absolute; right: 8px; top: 8px; display: grid; border-radius: 22px; overflow: hidden;
+  background: rgba(8, 26, 34, 0.78); }
+.map-zoom button { width: 44px; height: 44px; border: 0; background: none; color: #fff; font-size: 24px; line-height: 1;
+  cursor: pointer; touch-action: manipulation; }
+.map-zoom button + button { border-top: 1px solid rgba(255, 255, 255, 0.2); }
+.map-zoom button:disabled { color: rgba(255, 255, 255, 0.35); cursor: default; }
 .map-play { position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; border: 0; border-radius: 50%;
   background: rgba(8, 26, 34, 0.78); color: #fff; font-size: 13px; cursor: pointer; }
 .map-play:empty { display: none; }
