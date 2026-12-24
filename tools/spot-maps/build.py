@@ -41,6 +41,7 @@ YEARS = (2024, 2025, 2026)
 PLACE = {
     'stfrancisbay': dict(lat=-34.1775, lon=24.8435, facing=50, snap=False),    # Bruce's Beauties side
     'ndesinganepoint': dict(snap=False),    # placed by hand, already exact
+    'umzumbe': dict(snap=False),
 }
 GLINT = {'pajezanzibar'}        # sun glint looks like land here, so trust the height map offshore
 
