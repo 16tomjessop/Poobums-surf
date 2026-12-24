@@ -267,15 +267,17 @@ body { padding-bottom: env(safe-area-inset-bottom); max-width: 720px; margin: 0 
 /* factor-by-factor matrix */
 .go-cap { font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--text); }
 .go-cap b { color: var(--accent); }
-.go-matrix-wrap { overflow-x: auto; scrollbar-width: none; }
+.go-matrix-wrap { overflow-x: auto; scrollbar-width: none; scroll-padding-left: 69px; }
 .go-matrix-wrap::-webkit-scrollbar { display: none; }
 .go-matrix { display: grid; gap: 3px; align-items: center; }
-.gm-corner { }
+/* labels stay put while the hours scroll under them, so they need the panel's own colour */
+.gm-corner, .gm-label { position: sticky; left: 0; z-index: 1; align-self: stretch; background: #f8f6ef; }
 .gm-gap { grid-column: 1 / -1; height: 6px; }   /* between swell, wind and tide */
 .gm-h { font-size: 9px; color: var(--muted); font-weight: 700; text-align: center; padding-bottom: 3px; }
 .gm-h.win { color: var(--text); border-bottom: 2px solid var(--accent); }
 .gm-h.best { color: var(--accent); }
-.gm-label { font-size: 10px; color: var(--muted); font-weight: 700; text-align: right; padding-right: 7px; white-space: nowrap; }
+.gm-label { font-size: 10px; color: var(--muted); font-weight: 700; padding-right: 7px; white-space: nowrap;
+  display: flex; align-items: center; justify-content: flex-end; }
 .gm-cell { height: 24px; border: 0; padding: 0; border-radius: 4px; background: var(--flat);
   font: inherit; font-size: 12px; font-weight: 800; line-height: 1; color: #fff; cursor: pointer; }
 .gm-cell[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: -2px; }
@@ -575,129 +577,6 @@ body {
   font-weight: 800;
   border: 1px solid currentColor;
   line-height: 1.3;
-}
-
-.audio-card {
-  display: grid;
-  gap: 10px;
-  margin: 0 0 12px;
-  padding: 12px;
-  border: 1px solid rgba(31, 156, 131, 0.24);
-  border-radius: 14px;
-  background: rgba(233, 242, 238, 0.84);
-}
-
-.audio-card.empty {
-  background: rgba(255,255,255,0.56);
-}
-
-.audio-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-
-.audio-head span {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: var(--fw-strong);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
-.audio-play {
-  min-height: 34px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--reef2);
-  color: #10231f;
-  font-size: 12px;
-  font-weight: var(--fw-strong);
-  cursor: pointer;
-}
-
-.now-reading {
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-.waveform {
-  --progress: 0%;
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  align-items: end;
-  gap: 5px;
-  height: 42px;
-  padding: 6px;
-  border-radius: 10px;
-  background: linear-gradient(90deg, rgba(31,156,131,0.24) var(--progress), rgba(255,255,255,0.52) var(--progress));
-}
-
-.waveform i {
-  display: block;
-  border-radius: 999px;
-  background: #216d74;
-}
-
-.waveform i:nth-child(1) { height: 38%; }
-.waveform i:nth-child(2) { height: 72%; }
-.waveform i:nth-child(3) { height: 52%; }
-.waveform i:nth-child(4) { height: 90%; }
-.waveform i:nth-child(5) { height: 46%; }
-.waveform i:nth-child(6) { height: 78%; }
-.waveform i:nth-child(7) { height: 58%; }
-.waveform i:nth-child(8) { height: 34%; }
-
-.audio-queue {
-  display: grid;
-  gap: 6px;
-  list-style: none;
-}
-
-.audio-queue li {
-  display: grid;
-  grid-template-columns: 24px 1fr auto;
-  gap: 8px;
-  align-items: center;
-  padding: 7px 8px;
-  border-radius: 9px;
-  background: rgba(255,255,255,0.56);
-}
-
-.audio-queue li.on {
-  box-shadow: inset 0 0 0 1px rgba(31,156,131,0.32);
-}
-
-.audio-queue span,
-.audio-queue em {
-  display: grid;
-  place-items: center;
-  border-radius: 999px;
-  font-style: normal;
-  font-weight: var(--fw-strong);
-}
-
-.audio-queue span {
-  width: 24px;
-  height: 24px;
-  background: var(--sand);
-  color: var(--text);
-  font-size: 11px;
-}
-
-.audio-queue b {
-  font-size: 12px;
-}
-
-.audio-queue em {
-  min-height: 23px;
-  padding: 0 8px;
-  background: var(--reef2);
-  color: #10231f;
-  font-size: 10px;
 }
 
 .break-card {
@@ -1357,7 +1236,7 @@ body {
            spot cards sit in two columns.
    ≥1060px (iPad landscape): three columns.
    The open (expanded) card and the non-card blocks in the list (home read,
-   audio player, empty/loading states) always span the full row, so the
+   empty/loading states) always span the full row, so the
    detail panel keeps its graphs and tables at a readable size. */
 @media (min-width: 700px) {
   body {

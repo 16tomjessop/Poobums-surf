@@ -681,10 +681,6 @@ function toggleFav(id) {
   savePrefs(); render();
 }
 
-function loadVoice() {
-  return 'befok';
-}
-
 let STATE = {
   days: [],
   dayIdx: 0,
@@ -692,8 +688,6 @@ let STATE = {
   reorder: false,    // Home is showing its move up / down arrows
   updated: null,
   cell: null,        // tapped square in the factor grid: { id, key, time }
-  voice: loadVoice(),
-  audio: { playing: false, spotIdx: 0, progress: 0 },
 };
 
 /* Per-render handle on the expanded card's day data, so the stat-block taps can
@@ -1091,21 +1085,7 @@ const PHRASES = {
       () => `Make your own speed. Twin-fin weather, boet.`,
       ({ at }) => `Soft fat little walls ${at}. Groveler or fish, all smiles.`,
     ],
-    reportIntro: [
-      ({ day }) => `Morning. KZN surf report for ${day}.`,
-      ({ day }) => `Howzit boet. Here's ${day} along the coast.`,
-      ({ day }) => `Morning, china. Let's check ${day}.`,
-      ({ day }) => `Right bru, here's the ${day} read.`,
-      ({ day }) => `Morning. ${day}'s surf, coming up.`,
-    ],
   },
-};
-
-const SPOKEN_OVERRIDES = {
-  Umhlanga: 'um-shlanga',
-  Umdloti: 'um-dlo-tee',
-  Umkomaas: 'um-ko-maas',
-  Scottburgh: 'scott-burra',
 };
 
 function ratingWord(bandCls) {
@@ -1308,111 +1288,6 @@ function renderBoardCall(b, h, day) {
     kind: bw.kind,
   }, `${b.id}|${day?.date || ''}|board`);
   return line ? `<p class="board-call"><span aria-hidden="true">🏄</span> ${line}</p>` : '';
-}
-
-function spokenSpotName(name) {
-  return SPOKEN_OVERRIDES[name] || name;
-}
-
-function limitingFactor(b, h) {
-  const co = components(b, h);
-  const options = [
-    { key: 'wind', cls: co.windDir.cls, text: co.windDir.cls === 'poor' ? 'wind is the spoiler' : `wind is ${windSimple(h, b)}` },
-    { key: 'size', cls: co.size.cls === 'sz0' || co.size.cls === 'sz1' ? 'poor' : 'good', text: `${co.size.text} sets` },
-    { key: 'shape', cls: co.peel.cls, text: `shape is ${co.peel.text.toLowerCase()}` },
-    { key: 'surface', cls: co.clean.cls, text: `surface is ${co.clean.text.toLowerCase()}` },
-  ];
-  const rank = { poor: 0, avg: 1, good: 2 };
-  options.sort((a, b) => (rank[a.cls] ?? 1) - (rank[b.cls] ?? 1));
-  return options[0].text;
-}
-
-function reportQueue(day = STATE.days[STATE.dayIdx]) {
-  if (!day) return [];
-  const byId = Object.fromEntries(day.breaks.map(c => [c.break.id, c]));
-  return PREFS.order
-    .map(id => byId[id])
-    .filter(c => c?.best && PREFS.favs.includes(c.break.id))
-    .slice(0, 3);
-}
-
-function buildReportScript(day = STATE.days[STATE.dayIdx]) {
-  const top = reportQueue(day);
-  const intro = phrase('reportIntro', { day: day ? fmtDay(day.date) : 'today' }, day?.date || 'today');
-  const spots = top.map(c => {
-    const b = c.break, best = c.best;
-    const size = sizeLabel(best.swellH, best.swellPer).text;
-    const w = windowShort(daylightHours(c, day));
-    return `${spokenSpotName(b.name)}. ${ratingWord(band(best.score).cls)}. ${size}, ${windSimple(best, b)}, ${w}. ${limitingFactor(b, best)}.${best.tideState ? ` ${best.tideState.spoken} at ${fmtTime(best.time)}.` : ''}`;
-  });
-  return [intro, ...spots].join(' ');
-}
-
-function audioLine(day = STATE.days[STATE.dayIdx]) {
-  const q = reportQueue(day);
-  const item = q[STATE.audio.spotIdx] || q[0];
-  if (!item?.best) return 'Star spots to build your spoken report.';
-  const b = item.break, h = item.best;
-  return `${b.name}: ${sizeLabel(h.swellH, h.swellPer).text}, ${windSimple(h, b)}, ${h.tideState ? `${h.tideState.spoken}, ` : ''}${windowShort(daylightHours(item, day))}.`;
-}
-
-function stopReport() {
-  window.speechSynthesis?.cancel?.();
-  STATE.audio.playing = false;
-  STATE.audio.progress = 0;
-  render();
-}
-
-function playReport() {
-  if (!('speechSynthesis' in window)) return;
-  if (!reportQueue().length) return;
-  window.speechSynthesis.cancel();
-  const script = buildReportScript();
-  const utter = new SpeechSynthesisUtterance(script);
-  const voices = window.speechSynthesis.getVoices?.() || [];
-  const voice = voices.find(v => /en-ZA|en-GB/.test(v.lang));
-  if (voice) utter.voice = voice;
-  utter.rate = 1;
-  utter.pitch = 1;
-  const words = script.split(/\s+/).length || 1;
-  utter.onstart = () => { STATE.audio.playing = true; STATE.audio.progress = 0.08; render(); };
-  utter.onboundary = e => {
-    if (e.name !== 'word') return;
-    STATE.audio.progress = clamp((script.slice(0, e.charIndex).split(/\s+/).length || 1) / words, 0, 1);
-    render();
-  };
-  utter.onend = () => { STATE.audio.playing = false; STATE.audio.progress = 1; render(); };
-  utter.onerror = () => { STATE.audio.playing = false; render(); };
-  window.speechSynthesis.speak(utter);
-}
-
-function renderAudioPlayer(cards, day) {
-  const queue = reportQueue(day);
-  if (!queue.length) {
-    return `
-      <section class="audio-card empty">
-        <div class="audio-head"><span>Read the report</span></div>
-        <b class="now-reading">Star your favourite spots to build the spoken forecast.</b>
-      </section>`;
-  }
-  const playing = STATE.audio.playing;
-  const pct = Math.round((STATE.audio.progress || 0) * 100);
-  const items = queue.map((c, i) => {
-    const b = c.break, h = c.best;
-    return `<li class="${i === STATE.audio.spotIdx ? 'on' : ''}">
-      <span>${i + 1}</span><b>${b.name}</b><em>${ratingWord(band(h.score).cls)}</em>
-    </li>`;
-  }).join('');
-  return `
-    <section class="audio-card">
-      <div class="audio-head">
-        <span>Read the report</span>
-        <button class="audio-play" id="playReportBtn" type="button">${playing ? 'Pause' : 'Play'}</button>
-      </div>
-      <b class="now-reading">${playing ? 'Now reading' : 'First up'}: ${audioLine(day)}</b>
-      <div class="waveform" style="--progress:${pct}%"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <ol class="audio-queue">${items}</ol>
-    </section>`;
 }
 
 function renderTabs() {
@@ -1691,8 +1566,7 @@ function renderBreaks() {
         <h2>Your Home is ready</h2>
         <p>Star spots from All Spots and they will live here.</p>
         <button class="cam-btn primary" id="showAllSpots" type="button">Browse all spots</button>
-      </section>
-      ${renderAudioPlayer([], day)}` : `
+      </section>` : `
       <section class="empty-state">
         <h2>No spots found</h2>
         <p>Try a different search or region.</p>
@@ -1720,8 +1594,7 @@ function renderBreaks() {
         <h2>Your spots</h2><span>${when}</span>
         ${cards.length > 1 ? `<button class="tool-btn" id="reorderBtn" type="button">${STATE.reorder ? 'Done' : 'Reorder'}</button>` : ''}
       </div>
-      <div class="spot-rows">${cards.map(row).join('')}</div>
-      ${renderAudioPlayer(cards, day)}`;
+      <div class="spot-rows">${cards.map(row).join('')}</div>`;
   } else {
     const regions = [...new Set(cards.map(c => c.break.region))];
     list.innerHTML = regions.map((region, i) => `
@@ -1825,11 +1698,6 @@ function renderBreaks() {
     STATE.expanded = btn.dataset.spotId;
     render();
   });
-  const playBtn = $('#playReportBtn');
-  if (playBtn) playBtn.onclick = e => {
-    e.stopPropagation();
-    if (STATE.audio.playing) stopReport(); else playReport();
-  };
 }
 
 function renderDetail(c, b, cur, isToday, day) {
