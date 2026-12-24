@@ -2306,7 +2306,7 @@ function spotMapPanel(b) {
       <div class="map-key" data-map-key></div>
       <label class="map-time"><output data-map-time></output>
         <input type="range" min="0" step="1" data-map-hour aria-label="Hour shown on the map" /></label>
-      <p class="map-note">Forecast swell and wind, bent and blocked by the land around this spot. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
+      <p class="map-note">White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. Swell and wind are bent and blocked by the land around this spot. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
     </section>`;
 }
 
@@ -2348,7 +2348,7 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
     player.show({ from: h.swellDir, period: h.swellPer }, { from: h.windDir, speed: h.windSpd });
     const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
     const wind = `${Math.round(h.windSpd)} km/h ${compass(h.windDir)}`;
-    part('open').innerHTML = `${player.layer !== 'wind' ? `<b>${swell}</b><span>Open sea swell</span>` : ''}
+    part('open').innerHTML = `${player.layer !== 'wind' ? `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>` : ''}
       ${player.layer !== 'swell' ? `<b>${wind}</b><span>Forecast wind</span>` : ''}`;
     const pin = part('pin');
     pin.hidden = false;

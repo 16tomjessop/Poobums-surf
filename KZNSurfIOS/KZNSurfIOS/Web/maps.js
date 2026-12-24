@@ -11,6 +11,8 @@
             Land blocks it, shallow water slows, bends and lifts it, and it
             leaks into the shadow behind a headland. (The same balance SWAN
             solves, for a single period and with no wave growth.)
+            The marks ride wave crests spaced by the swell period: long-period
+            swell marches in clean lines, short-period swell is close and ragged.
      wind   air is steered around and between high ground, then slowed in the
             lee of anything standing upwind of it.
    ========================================================================= */
@@ -171,7 +173,44 @@ const SpotMap = (() => {
       const m = Math.hypot(a, b) || 1;
       size[i] = Math.sqrt(s); vx[i] = a / m; vy[i] = b / m;
     }
-    return { n, vx, vy, size };
+    return { n, vx, vy, size, ...crests(map.inner, vx, vy, fromDeg, period), period, order: orderOf(period) };
+  }
+
+  /* 0 for a 5 s jumble up to 1 for a clean 13 s groundswell. */
+  const orderOf = period => {
+    const t = Math.max(0, Math.min(1, (period - 5) / 8));
+    return t * t * (3 - 2 * t);
+  };
+
+  /* Wave phase across the photo, so crests lie square to the swell's heading and close
+     up in the shallows. Spacing keeps true proportions but is drawn SPREAD times wider,
+     or an 8 s swell would be too fine to see on a phone. */
+  const SPREAD = 1.6;
+  function crests({ n, dx, depth }, vx, vy, fromDeg, period) {
+    const sigma = 2 * Math.PI / period, to = (fromDeg + 90) * RAD, N = n * n;
+    const deep = wavenumber(sigma, 200) * dx / SPREAD;            // radians a cell
+    const pull = new Float32Array(N), px = new Float32Array(N), py = new Float32Array(N), sure = new Float32Array(N);
+    const phase = new Float32Array(N);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = y * n + x, wet = depth[i] > 0;
+      pull[i] = wet ? wavenumber(sigma, Math.max(6, depth[i])) * dx / SPREAD : deep;
+      px[i] = pull[i] * (wet ? vx[i] : Math.cos(to));
+      py[i] = pull[i] * (wet ? vy[i] : Math.sin(to));
+      sure[i] = wet ? 1 : 0.02;
+      phase[i] = deep * (x * Math.cos(to) + y * Math.sin(to));
+    }
+    // the smooth surface whose slope best matches those wavenumbers
+    for (let it = 0; it < 220; it++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      let sum = 0, weight = 0;
+      const link = (j, slope) => { const w = Math.min(sure[i], sure[j]); sum += w * (phase[j] + slope); weight += w; };
+      if (x) link(i - 1, (px[i] + px[i - 1]) / 2);
+      if (x < n - 1) link(i + 1, -(px[i] + px[i + 1]) / 2);
+      if (y) link(i - n, (py[i] + py[i - n]) / 2);
+      if (y < n - 1) link(i + n, -(py[i] + py[i + n]) / 2);
+      phase[i] += 1.9 * (sum / weight - phase[i]);
+    }
+    return { phase, pull };
   }
 
   /* -------------------------------- wind -------------------------------- */
@@ -275,6 +314,10 @@ const SpotMap = (() => {
 
   const clampCell = v => Math.max(0, Math.min(INNER.n - 1, Math.floor(v)));
 
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+  const wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+  const HURRY = 8;                            // the swell runs 8 times faster than life
+
   const STEADY = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   /* Runs the animation in one map box until that box leaves the page. */
@@ -291,6 +334,7 @@ const SpotMap = (() => {
       this.playing = !STEADY.matches;
       this.base = document.createElement('canvas');
       this.swell = []; this.wind = [];
+      this.clock = 0;
       this.visible = true;
       new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.wake(); }).observe(this.canvas);
       this.resize();
@@ -321,7 +365,32 @@ const SpotMap = (() => {
       }
       p.life = p.span = 50 + Math.random() * 90;
       p.sea = onSea;
+      if (onSea && this.swellNow) this.seat(p);
       return p;
+    }
+
+    phaseAt(p) {
+      const f = this.swellNow, n = f.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
+      const cx = Math.max(0, Math.min(n - 1.001, x)), cy = Math.max(0, Math.min(n - 1.001, y));
+      const k = sample(f.pull, n, x, y);      // carry the slope on past the edge of the photo
+      return sample(f.phase, n, x, y) + k * ((x - cx) * sample(f.vx, n, x, y) + (y - cy) * sample(f.vy, n, x, y));
+    }
+
+    // Put an arrow on the nearest crest, or somewhere near it when the swell is disorganised.
+    seat(p) {
+      const loose = 1 - this.swellNow.order;
+      p.stray = gauss() * (0.1 + 1.5 * loose);
+      p.veer = gauss() * 30 * RAD * loose;
+      this.ride(p, Infinity);
+    }
+
+    // Move an arrow along so that it stays on its crest as the crest travels.
+    ride(p, limit) {
+      const f = this.swellNow, n = f.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
+      const behind = wrap(this.clock * 2 * Math.PI / f.period + p.stray - this.phaseAt(p));
+      const go = Math.max(-limit, Math.min(limit, behind)) / sample(f.pull, n, x, y) / n;
+      p.x += sample(f.vx, n, x, y) * go;
+      p.y += sample(f.vy, n, x, y) * go;
     }
 
     depthAt(x, y) {
@@ -339,6 +408,10 @@ const SpotMap = (() => {
       };
       this.swellNow = kept(`swell ${sk}`, () => swellField(this.map, near(swell.from, 3), Math.max(4, Math.round(swell.period))));
       this.windNow = kept(`wind ${wk}`, () => windField(this.map, wk));
+      if (this.riding !== this.swellNow) {    // new swell, new crests
+        this.riding = this.swellNow;
+        this.swell.forEach(p => this.seat(p));
+      }
       this.pace = Math.min(1.4, 0.45 + wind.speed / 45);
       this.paintBase();
       this.draw();
@@ -375,12 +448,16 @@ const SpotMap = (() => {
       return cells.length ? cells.reduce((sum, i) => sum + size[i], 0) / cells.length : null;
     }
 
-    step(p, field, speed) {
+    // wind arrows drift with the wind
+    drift(p, field, speed) {
       const n = field.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
       const s = sample(field.size, n, x, y);
       p.x += sample(field.vx, n, x, y) * speed * (0.25 + s);
       p.y += sample(field.vy, n, x, y) * speed * (0.25 + s);
-      p.life--;
+    }
+
+    age(p, dt) {
+      p.life -= dt;
       if (p.life <= 0 || p.x < -0.15 || p.y < -0.15 || p.x > 1.15 || p.y > 1.15 || (p.sea && !this.depthAt(p.x, p.y))) this.spawn(p, p.sea);
     }
 
@@ -396,24 +473,35 @@ const SpotMap = (() => {
       if (this.layer !== 'swell') this.drawWind(g, w);
     }
 
-    // Streaks: longer, brighter and faster where more swell gets through.
+    /* Every mark is a short piece of wave crest, and some carry an arrow. On a clean
+       swell the pieces join into long lines; on a messy one they scatter and turn.
+       Brighter and bigger where more swell gets through. */
     drawSwell(g, w) {
-      const f = this.swellNow, n = f.n, tails = [], heads = [];
-      for (let k = 0; k < 5; k++) { tails.push(new Path2D()); heads.push(new Path2D()); }
-      for (const p of this.swell) {
+      const f = this.swellNow, n = f.n, crest = [], arrow = [];
+      for (let k = 0; k < 5; k++) { crest.push(new Path2D()); arrow.push(new Path2D()); }
+      const half = 1.5 + 3.5 * f.order, every = 2 + Math.round(5 * f.order);
+      this.swell.forEach((p, i) => {
         const x = p.x * n - 0.5, y = p.y * n - 0.5, s = Math.min(1.2, sample(f.size, n, x, y));
         const fade = Math.min(1, p.life / 14, (p.span - p.life) / 14);
         const bright = (0.18 + 0.82 * s) * fade;
-        if (bright < 0.06) continue;
-        const k = Math.min(4, bright * 5 | 0), len = 1.5 + 9 * s;
-        const dx = sample(f.vx, n, x, y) * len, dy = sample(f.vy, n, x, y) * len, X = p.x * w, Y = p.y * w;
-        tails[k].moveTo(X - dx, Y - dy); tails[k].lineTo(X, Y);
-        heads[k].moveTo(X - dx * 0.4, Y - dy * 0.4); heads[k].lineTo(X, Y);
-      }
+        if (bright < 0.06) return;
+        const k = Math.min(4, bright * 5 | 0), big = 0.45 + 0.55 * s;
+        const c = Math.cos(p.veer), q = Math.sin(p.veer), a = sample(f.vx, n, x, y), b = sample(f.vy, n, x, y);
+        const ux = a * c - b * q, uy = a * q + b * c, X = p.x * w, Y = p.y * w, h = half * big;
+        crest[k].moveTo(X - uy * h, Y + ux * h); crest[k].lineTo(X + uy * h, Y - ux * h);
+        if (i % every) return;
+        const gap = 2 * Math.PI / sample(f.pull, n, x, y) / n * w;      // crest to crest, in pixels
+        const len = Math.max(4.5, Math.min(15, gap * 0.62)) * big, t = Math.min(3.4, len * 0.45);
+        const tx = X + ux * len, ty = Y + uy * len;
+        arrow[k].moveTo(X, Y); arrow[k].lineTo(tx, ty);
+        arrow[k].moveTo(tx - ux * t - uy * t * 0.75, ty - uy * t + ux * t * 0.75);
+        arrow[k].lineTo(tx, ty);
+        arrow[k].lineTo(tx - ux * t + uy * t * 0.75, ty - uy * t - ux * t * 0.75);
+      });
       for (let k = 0; k < 5; k++) {
         const a = (k + 1) / 5;
-        g.strokeStyle = `rgba(236,255,240,${0.38 * a})`; g.lineWidth = 0.9; g.stroke(tails[k]);
-        g.strokeStyle = `rgba(250,255,250,${0.95 * a})`; g.lineWidth = 1.25; g.stroke(heads[k]);
+        g.strokeStyle = `rgba(240,255,244,${0.62 * a})`; g.lineWidth = 1.3; g.stroke(crest[k]);
+        g.strokeStyle = `rgba(255,255,255,${a})`; g.lineWidth = 1.2; g.stroke(arrow[k]);
       }
     }
 
@@ -451,8 +539,11 @@ const SpotMap = (() => {
         if (!this.playing || !this.visible || document.hidden) return;
         const dt = Math.min(3, last ? (now - last) / 16.7 : 1);
         last = now;
-        if (this.layer !== 'wind') for (const p of this.swell) this.step(p, this.swellNow, 0.0017 * dt);
-        if (this.layer !== 'swell') for (const p of this.wind) this.step(p, this.windNow, 0.0034 * this.pace * dt);
+        if (this.layer !== 'wind') {
+          this.clock += HURRY * dt * 0.0167;
+          for (const p of this.swell) { this.ride(p, 0.6); this.age(p, dt); }
+        }
+        if (this.layer !== 'swell') for (const p of this.wind) { this.drift(p, this.windNow, 0.0034 * this.pace * dt); this.age(p, dt); }
         this.draw();
         this.frame = requestAnimationFrame(tick);
       };
