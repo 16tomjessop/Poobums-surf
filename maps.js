@@ -338,7 +338,7 @@ const SpotMap = (() => {
       this.fields = new Map();
       this.playing = !STEADY.matches;
       this.base = document.createElement('canvas');
-      this.swell = []; this.wind = [];
+      this.swell = [];
       this.clock = 0;
       this.visible = true;
       new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.wake(); }).observe(this.canvas);
@@ -371,8 +371,8 @@ const SpotMap = (() => {
     // Bring in marks that are now out of sight, and thin out the crowd after zooming out.
     refill(oldZoom) {
       const crowd = 1 - (this.view.zoom / oldZoom) ** 2;
-      for (const p of [...this.swell, ...this.wind]) {
-        if (this.gone(p) || Math.random() < crowd) this.spawn(p, p.sea, true);
+      for (const p of this.swell) {
+        if (this.gone(p) || Math.random() < crowd) this.spawn(p, true);
       }
     }
 
@@ -436,24 +436,22 @@ const SpotMap = (() => {
       this.canvas.width = this.canvas.height = this.base.width = this.base.height = Math.round(css * dpr);
       this.scale = this.canvas.width / css;
       const area = (css / 350) ** 2;
-      this.swell = Array.from({ length: Math.round(2300 * Math.min(2.4, area)) }, () => this.spawn({}, true, true));
-      this.wind = Array.from({ length: Math.round(190 * Math.min(2.4, area)) }, () => this.spawn({}, false, true));
+      this.swell = Array.from({ length: Math.round(2300 * Math.min(2.4, area)) }, () => this.spawn({}, true));
       this.paintBase();
     }
 
-    // Swell starts only on water; wind starts anywhere. `midway` skips the fade in.
-    spawn(p, onSea, midway) {
+    // Marks start only on water. `midway` skips the fade in.
+    spawn(p, midway) {
       const { zoom, x, y } = this.view;
       for (let tries = 0; tries < 30; tries++) {
         // start some beyond the edge so the swell doesn't thin out where it enters
         p.x = x + (Math.random() * 1.3 - 0.15) / zoom;
         p.y = y + (Math.random() * 1.3 - 0.15) / zoom;
-        if (!onSea || this.depthAt(p.x, p.y) > 0) break;
+        if (this.depthAt(p.x, p.y) > 0) break;
       }
       p.span = 50 + Math.random() * 90;
       p.life = midway ? p.span * Math.random() : p.span;
-      p.sea = onSea;
-      if (onSea && this.swellNow) this.seat(p);
+      if (this.swellNow) this.seat(p);
       return p;
     }
 
@@ -491,10 +489,10 @@ const SpotMap = (() => {
       return this.map.inner.depth[clampCell(y * n) * n + clampCell(x * n)];
     }
 
-    // swell: { from, period }, wind: { from, speed }
-    show(swell, wind) {
+    // swell: { from, period }, windFrom: degrees
+    show(swell, windFrom) {
       const near = (v, step) => Math.round(v / step) * step;
-      const sk = `${near(swell.from, 3)}/${Math.max(4, Math.round(swell.period))}`, wk = near(wind.from, 5);
+      const sk = `${near(swell.from, 3)}/${Math.max(4, Math.round(swell.period))}`, wk = near(windFrom, 5);
       const kept = (key, make) => {           // sliding back to an hour is instant
         if (!this.fields.has(key)) this.fields.set(key, make());
         return this.fields.get(key);
@@ -505,13 +503,12 @@ const SpotMap = (() => {
         this.riding = this.swellNow;
         this.swell.forEach(p => this.seat(p));
       }
-      this.pace = Math.min(1.4, 0.45 + wind.speed / 45);
       this.paintBase();
       this.draw();
       this.wake();
     }
 
-    setLayer(layer) { this.layer = layer; this.paintBase(); this.draw(); }
+    setLayer(layer) { this.layer = layer; this.paintBase(); this.draw(); this.wake(); }
 
     setPlaying(on) { this.playing = on; this.wake(); }
 
@@ -531,6 +528,17 @@ const SpotMap = (() => {
       g.drawImage(this.mask, 0, 0, w, w);
     }
 
+    // How much of a patch of the box is sea, 0 to 1. Everything is a share of the box.
+    seaUnder(left, top, width, height) {
+      const { zoom, x, y } = this.view, across = 12, down = 5;
+      let sea = 0;
+      for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) {
+        const u = left + (i + 0.5) / across * width, v = top + (j + 0.5) / down * height;
+        if (this.depthAt(x + u / zoom, y + v / zoom) > 0) sea++;
+      }
+      return sea / (across * down);
+    }
+
     // size of the swell just outside the breakers at the pin, as a share of the open sea
     share(pin) {
       const n = INNER.n, { size } = this.swellNow, { depth } = this.map.inner;
@@ -541,17 +549,9 @@ const SpotMap = (() => {
       return cells.length ? cells.reduce((sum, i) => sum + size[i], 0) / cells.length : null;
     }
 
-    // wind arrows drift with the wind
-    drift(p, field, speed) {
-      const n = field.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
-      const s = sample(field.size, n, x, y);
-      p.x += sample(field.vx, n, x, y) * speed * (0.25 + s);
-      p.y += sample(field.vy, n, x, y) * speed * (0.25 + s);
-    }
-
     age(p, dt) {
       p.life -= dt;
-      if (p.life <= 0 || this.gone(p) || (p.sea && !this.depthAt(p.x, p.y))) this.spawn(p, p.sea);
+      if (p.life <= 0 || this.gone(p) || !this.depthAt(p.x, p.y)) this.spawn(p);
     }
 
     draw() {
@@ -565,7 +565,6 @@ const SpotMap = (() => {
       g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
       g.lineCap = 'round';
       if (this.layer !== 'wind') this.drawSwell(g, w);
-      if (this.layer !== 'swell') this.drawWind(g, w);
     }
 
     /* Every mark is a short piece of wave crest, and some carry an arrow. On a clean
@@ -602,47 +601,18 @@ const SpotMap = (() => {
       }
     }
 
-    drawWind(g, w) {
-      const f = this.windNow, n = f.n, both = this.layer === 'both', { zoom, x: left, y: top } = this.view;
-      const line = [new Path2D(), new Path2D(), new Path2D()], tip = [new Path2D(), new Path2D(), new Path2D()];
-      this.wind.forEach((p, i) => {
-        if (both && i % 2) return;
-        const x = p.x * n - 0.5, y = p.y * n - 0.5, s = sample(f.size, n, x, y);
-        const fade = Math.min(1, p.life / 16, (p.span - p.life) / 16);
-        if (fade <= 0.05) return;
-        const k = Math.min(2, fade * 3 | 0), len = 8 + 18 * s;
-        const ux = sample(f.vx, n, x, y), uy = sample(f.vy, n, x, y);
-        const X = (p.x - left) * zoom * w, Y = (p.y - top) * zoom * w;
-        line[k].moveTo(X - ux * len, Y - uy * len); line[k].lineTo(X, Y);
-        const h = 3.2 + 2 * s;
-        tip[k].moveTo(X + ux * h, Y + uy * h);
-        tip[k].lineTo(X - ux * h * 0.6 - uy * h * 0.8, Y - uy * h * 0.6 + ux * h * 0.8);
-        tip[k].lineTo(X - ux * h * 0.6 + uy * h * 0.8, Y - uy * h * 0.6 - ux * h * 0.8);
-        tip[k].closePath();
-      });
-      for (let k = 0; k < 3; k++) {
-        const a = (k + 1) / 3;
-        g.strokeStyle = `rgba(20,22,40,${0.5 * a})`; g.lineWidth = 3.4; g.stroke(line[k]);
-        g.strokeStyle = g.fillStyle = both ? `rgba(255,196,92,${a})` : `rgba(255,255,255,${a})`;
-        g.lineWidth = 1.7; g.stroke(line[k]); g.fill(tip[k]);
-      }
-    }
-
     wake() {
-      if (this.frame || !this.playing || !this.visible || document.hidden || !this.swellNow) return;
+      if (this.frame || this.layer === 'wind' || !this.playing || !this.visible || document.hidden || !this.swellNow) return;
       let last = 0;
       const tick = now => {
         this.frame = null;
         if (!this.canvas.isConnected) { this.stop(); return; }
-        if (!this.playing || !this.visible || document.hidden) return;
+        if (this.layer === 'wind' || !this.playing || !this.visible || document.hidden) return;
         const dt = Math.min(3, last ? (now - last) / 16.7 : 1);
         last = now;
         const calm = 1 / Math.sqrt(this.view.zoom);      // or everything races past when zoomed in
-        if (this.layer !== 'wind') {
-          this.clock += HURRY * calm * dt * 0.0167;
-          for (const p of this.swell) { this.ride(p, 0.6); this.age(p, dt); }
-        }
-        if (this.layer !== 'swell') for (const p of this.wind) { this.drift(p, this.windNow, 0.0034 * calm * this.pace * dt); this.age(p, dt); }
+        this.clock += HURRY * calm * dt * 0.0167;
+        for (const p of this.swell) { this.ride(p, 0.6); this.age(p, dt); }
         this.draw();
         this.frame = requestAnimationFrame(tick);
       };
