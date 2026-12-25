@@ -2182,6 +2182,22 @@ function spotMapPanel(b) {
     </section>`;
 }
 
+/* Swell from behind the cape reaches these spots only by bending around it, and the
+   forecast's grid is too coarse to show that. In satellite photos it always arrives from
+   about `limit`, so swell forecast from up to 60° behind that is brought back to it. */
+const CAPE_LIMIT = {
+  jeffreysbay: { limit: 174, behind: 1 },     // 1: the blocked side is clockwise of the limit
+  stfrancisbay: { limit: 171, behind: 1 },
+  houtbay: { limit: 235, behind: -1 },
+  melkbos: { limit: 239, behind: -1 },
+};
+function swellAtMap(id, from) {
+  const cape = CAPE_LIMIT[id];
+  if (!cape) return from;
+  const past = (from - cape.limit) * cape.behind;
+  return past > 0 && past <= 60 ? cape.limit : from;
+}
+
 /* How much of the open-sea swell gets to the spot. Words, not metres, because the
    seabed close to shore isn't known well enough for a number. */
 function shelterText(share) {
@@ -2238,7 +2254,7 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   };
   const showHour = () => {
     const h = hours[+slider.value];
-    player.show({ from: h.swellDir, period: h.swellPer });
+    player.show({ from: swellAtMap(c.break.id, h.swellDir), period: h.swellPer });
     const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
     const wind = `${compass(h.windDir)} ${Math.round(h.windSpd)} km/h`;
     part('open').innerHTML = `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>`;

@@ -100,8 +100,10 @@ swell for the open sea; `maps.js` works out what the land does to it:
   they run in clean lines; towards 5 s they break up and scatter. That reads the period
   only, not wind chop or a second swell.
 
-The bending was checked against swell lines measured in 41 Sentinel-2 photos of nine spots.
-Headings match to about 8° on average. How much swell reaches a spot hasn't been checked.
+The bending was checked against swell lines measured in Sentinel-2 photos of 51 spots.
+Headings match to about 9° on average. How much swell reaches a spot hasn't been checked.
+At J-Bay, St Francis Bay, Hout Bay and Melkbos the forecast doesn't turn the swell around
+the cape, so `CAPE_LIMIT` in `app.js` limits the direction to what the photos show.
 The Durban piers are drawn from a satellite composite and don't block swell.
 
 It is an estimate for reading a spot's shape, and doesn't change the ratings. Close to
