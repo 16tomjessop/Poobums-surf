@@ -2407,7 +2407,6 @@ function spotMapPanel(b) {
       <div class="map-key" data-map-key></div>
       <label class="map-time"><output data-map-time></output>
         <input type="range" min="0" step="1" data-map-hour aria-label="Hour shown on the map" /></label>
-      <p class="map-note">Pinch or double tap to zoom, and drag to move around. White lines are wave crests: long-period swell runs in clean, wide-spaced lines, short-period swell is close and scattered. The swell is bent and blocked by the land around this spot. The arrow in the bottom left points the way the forecast wind is blowing. An estimate: the seabed close to shore is approximate, and reefs and sandbanks aren't in it. Photo contains modified Copernicus Sentinel data 2024–2026.</p>
     </section>`;
 }
 
