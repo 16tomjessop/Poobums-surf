@@ -1356,4 +1356,3 @@ body {
 .map-time input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px;
   border-radius: 50%; border: 0; background: var(--accent); }
 .map-time input::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--accent); }
-.map-note { margin-top: 2px; font-size: 11px; line-height: 1.45; color: var(--muted); }
