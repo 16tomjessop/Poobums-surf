@@ -915,16 +915,59 @@ const fmtDay = date => {
   return d.toLocaleDateString('en-ZA', { weekday: 'short' });
 };
 
+/* The overall verdict, worst to best. Each rating has a POOL of words and
+   ratingWord() uses one per rating for the whole of the day shown, so a word
+   always means the same rating wherever it appears on screen. Keep every word
+   unique to one rating. */
 const VOICE = {
   befok: {
-    flat: 'Dead flat, boet',
-    poor: 'Kak',
-    fair: 'Eish',
-    okgood: 'Naah, marginal',
-    good: 'Mal',
-    epic: 'Befok',
+    flat:   ['Dead flat, boet', 'Not a chance', 'Stay home', 'Nee wat', 'Hopeless'],
+    poor:   ['Kak', 'Vrot', 'Swak', 'Grim', 'Pretty kak'],
+    fair:   ['Eish', 'Meh', 'So-so', 'Ja-nee', 'Bit average'],
+    okgood: ['Naah, marginal', 'Not bad, hey', 'Worth a look', 'Decent enough', 'Could be fun'],
+    good:   ['Mal', 'Lekker', 'Kiff', 'Pumping', 'Cooking'],
+    epic:   ['Befok', 'Mal befok', 'Hundreds, boet', 'Duidelik', 'Drop everything'],
   },
 };
+
+// One per day, under the app name.
+const SLOGANS = [
+  'Less scrolling, more surfing',
+  'Wax on, worries off',
+  'Salt in the hair, sand in the bakkie',
+  'Check it, wax it, send it',
+  'Life is lekker in the water',
+  'Shut up and paddle',
+  'Surf now, work just now',
+  'One more wave, then we go',
+  'Never trust an oke with a dry board',
+  'Offshore dreams, onshore reality',
+  'You should have been here yesterday',
+  'Born to froth',
+  'Good okes, average surfers',
+  'Paddle hard, braai harder',
+  'Will surf for boerie rolls',
+  'The office can wait',
+  'Sommer go for a surf',
+  'Kooks welcome, no drop-ins',
+  'Powered by wax and optimism',
+  'Better wet than at work',
+  'Always frothing, sometimes surfing',
+  'It looked bigger from the car park',
+  'Vasbyt, the swell is coming',
+];
+
+// Shown while the forecast loads, one per load.
+const LOADING_LINES = [
+  'Loading forecast…',
+  'Loading forecast… wax up so long.',
+  'Loading forecast… checking the wind, boet.',
+  'Loading forecast… counting the sets.',
+  'Loading forecast… asking the seagulls.',
+  'Loading forecast… hang ten.',
+  'Loading forecast… now-now, not just now.',
+  'Loading forecast… looking over the dunes.',
+];
 
 /* Per-axis vocabularies. The slang above (Befok/Mal…) is the OVERALL verdict,
    where "befok/pumping" = great. But that same energy slang inverts on a single
@@ -967,6 +1010,22 @@ const PHRASES = {
       ({ spot, size, wind }) => `${spot} has it: ${size} swell, ${wind} wind. Go.`,
       ({ spot, size, wind }) => `Lines for days at ${spot}: ${size}, ${wind} wind. Lekker.`,
       ({ spot, size, wind }) => `Clean ${size} surf at ${spot}, with ${wind} wind. Proper shout.`,
+      ({ spot, size, wind }) => `${spot} is kiff: ${size} with ${wind} wind.`,
+      ({ spot, size, wind }) => `Hundreds, boet. ${spot} has ${size} sets and ${wind} wind.`,
+      ({ spot, size, wind }) => `Aweh! ${spot} is on: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} is duidelik: ${size} and ${wind} wind.`,
+      ({ spot, size, wind }) => `Drop everything. ${spot} is ${size} with ${wind} wind.`,
+      ({ spot, size, wind }) => `Yoh, ${spot}! ${size} sets, ${wind} wind.`,
+      ({ spot, size, wind }) => `Sick note weather at ${spot}: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} is lank good: ${size} with ${wind} wind.`,
+      ({ spot, size, wind }) => `Keys, wax, ${spot}. It's ${size} with ${wind} wind.`,
+      ({ spot, size, wind }) => `Cancel your plans: ${spot} is ${size} on a ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} came to the party: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `Froth levels high at ${spot}: ${size} and ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} is delivering, my bru: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `Load the bakkie. ${spot} is ${size} with ${wind} wind.`,
+      ({ spot, size, wind }) => `Tell the boss you're sick. ${spot}: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} is a jol and a half: ${size}, ${wind} wind.`,
     ],
     headlineOk: [
       ({ spot }) => `${spot} might cook if you don't faff around.`,
@@ -982,6 +1041,22 @@ const PHRASES = {
       ({ spot }) => `${spot} has a window if you time it right, boet.`,
       ({ spot }) => `Not perfect, but ${spot} will give you a few.`,
       ({ spot, size, wind }) => `Worth a look at ${spot}: ${size} and ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} is not too shabby: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} will do, boet: ${size} with ${wind} wind.`,
+      ({ spot, size, wind }) => `Ja-nee, ${spot} is okay: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `${spot} is good enough for a jol: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `Decent, not duidelik. ${spot} has ${size} and ${wind} wind.`,
+      ({ spot }) => `Keep your froth in check: ${spot} is just okay.`,
+      ({ spot, size, wind }) => `${spot} beats a day at the office: ${size}, ${wind} wind.`,
+      ({ spot, size, wind }) => `Half a froth for ${spot}: ${size}, ${wind} wind.`,
+      ({ spot }) => `${spot} is a solid maybe, my bru.`,
+      ({ spot }) => `Lower the bar a bit and ${spot} is a jol.`,
+      ({ spot, size, wind }) => `${spot} is sommer fine: ${size}, ${wind} wind.`,
+      ({ spot }) => `You'll get wet and get a few at ${spot}.`,
+      ({ spot }) => `No epics, but ${spot} has some fun ones.`,
+      ({ spot }) => `${spot} is a six out of ten, and that's fine.`,
+      ({ spot }) => `Middle of the road, but ${spot} is rideable.`,
+      ({ spot }) => `Good for the soul, okay for surfing: ${spot}.`,
     ],
     headlinePoor: [
       ({ spot }) => `Bit kak out there. ${spot} is the least tragic punt.`,
@@ -997,6 +1072,22 @@ const PHRASES = {
       ({ spot }) => `A scratchy one today. ${spot} is the least grumpy option.`,
       ({ spot }) => `Marginal everywhere; ${spot} is the pick of a poor day.`,
       ({ spot }) => `Save your energy — ${spot} is the only vaguely surfable shout.`,
+      ({ spot }) => `Sjoe, it's vrot. ${spot} is the best of it.`,
+      ({ spot }) => `Nee wat. ${spot} is the best on offer, and it's poor.`,
+      ({ spot }) => `Swak, boet. ${spot} if you're really frothing.`,
+      ({ spot }) => `Rather braai. ${spot} is the least bad option.`,
+      ({ spot }) => `Ag no, man. Only ${spot} is even close.`,
+      ({ spot }) => `${spot} wins the wooden spoon contest.`,
+      ({ spot }) => `The ocean says voetsek. ${spot} if you won't listen.`,
+      ({ spot }) => `Don't rush. ${spot} is the pick, and it's still poor.`,
+      ({ spot }) => `Hectic slim pickings. ${spot} is the pick, just.`,
+      ({ spot }) => `Good day to fix dings. ${spot} if you can't sit still.`,
+      ({ spot }) => `Lower your standards, then try ${spot}.`,
+      ({ spot }) => `Keep the wax in the drawer. ${spot} is the best of a poor lot.`,
+      ({ spot }) => `Vasbyt, better days will come. ${spot} is the best for now.`,
+      ({ spot }) => `Character-building stuff. ${spot} is the least painful.`,
+      ({ spot }) => `You'll surf ${spot} for the exercise, not the waves.`,
+      ({ spot }) => `Shame, man. ${spot} is trying its best.`,
     ],
     summary: [
       ({ spot, window, wind, swell }) => `${spot} is the shout for ${window}. Wind is ${wind}; swell is ${swell}. Go early, boet.`,
@@ -1012,6 +1103,35 @@ const PHRASES = {
       ({ spot, window, wind, swell }) => `${spot} is the standout for ${window}. Wind is ${wind}; swell is ${swell}. Surf it, don't study it.`,
       ({ spot, window, wind, swell }) => `For ${window}, ${spot} is where I'd be. Wind is ${wind}; swell is ${swell}. Trust the window, bru.`,
       ({ spot, window, wind, swell }) => `${spot} leads the pack for ${window}. Wind is ${wind}; swell is ${swell}. Wax up and go.`,
+      ({ spot, window, wind, swell }) => `${spot} gets the nod for ${window}. Wind is ${wind}; swell is ${swell}. See you out there.`,
+      ({ spot, window, wind, swell }) => `Lock it in: ${spot}, ${window}. Wind is ${wind}; swell is ${swell}. No excuses, boet.`,
+      ({ spot, window, wind, swell }) => `Your best bet is ${spot}, ${window}. Wind is ${wind}; swell is ${swell}. Boerie roll after.`,
+      ({ spot, window, wind, swell }) => `Point the bakkie at ${spot} for ${window}. Wind is ${wind}; swell is ${swell}. Bring padkos.`,
+      ({ spot, window, wind, swell }) => `${spot} takes it for ${window}. Wind is ${wind}; swell is ${swell}. Tell your mates, or don't.`,
+      ({ spot, window, wind, swell }) => `Block out the diary for ${spot}, ${window}. Wind is ${wind}; swell is ${swell}. Meetings can wait.`,
+      ({ spot, window, wind, swell }) => `${spot} is the call for ${window}. Wind is ${wind}; swell is ${swell}. Don't leave it for just now.`,
+      ({ spot, window, wind, swell }) => `The smart money is on ${spot} for ${window}. Wind is ${wind}; swell is ${swell}. Sharp sharp.`,
+      ({ spot, window, wind, swell }) => `Meet you at ${spot} for ${window}. Wind is ${wind}; swell is ${swell}. Don't forget the wax.`,
+      ({ spot, window, wind, swell }) => `${spot} is top of the list for ${window}. Wind is ${wind}; swell is ${swell}. Share the waves, hey.`,
+      ({ spot, window, wind, swell }) => `Get wet at ${spot} for ${window}. Wind is ${wind}; swell is ${swell}. You'll feel lekker after.`,
+      ({ spot, window, wind, swell }) => `${spot} wins the day for ${window}. Wind is ${wind}; swell is ${swell}. Tune the crew.`,
+      ({ spot, window, wind, swell }) => `If you surf once, make it ${spot} for ${window}. Wind is ${wind}; swell is ${swell}. Simple as that.`,
+      ({ spot, window, wind, swell }) => `Best of the bunch is ${spot} for ${window}. Wind is ${wind}; swell is ${swell}. Leashes on, okes.`,
+      ({ spot, window, wind, swell }) => `${spot} is calling for ${window}. Wind is ${wind}; swell is ${swell}. Rude not to answer.`,
+      ({ spot, window, wind, swell }) => `Eyes on ${spot} for ${window}. Wind is ${wind}; swell is ${swell}. Aweh, let's go.`,
+    ],
+    noWindow: [
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Best of a bad day, that's all.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Rather go for a coffee, boet.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Tomorrow's another day.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Wax the board and wait.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Your couch is firing, though.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Light the braai instead.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Go if you're frothing, but don't blame us.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Save the petrol, my bru.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Hang tight, it always comes back.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. A dip, maybe. A surf, not so much.`,
+      ({ wind, swell }) => `No good window. Wind is ${wind}; swell is ${swell}. Good day to be nice to your family.`,
     ],
     spotEpic: [
       ({ size, wind }) => `${size} and going off, with ${wind} wind.`,
@@ -1038,6 +1158,19 @@ const PHRASES = {
       ({ at }) => `Tiny but tidy ${at}; wax the log, boet.`,
       ({ size }) => `${size} and friendly. Single-fin glide, lekker.`,
       ({ at }) => `Ankle-slappers with shape ${at}. Log or stay home.`,
+      ({ at }) => `Small and tidy ${at}. Slide the log out, my bru.`,
+      ({ at }) => `Tiny, clean and kiff ${at}. Longboard time.`,
+      () => `Little waves, big board, lekker jol.`,
+      ({ at }) => `Cross-step conditions ${at}. Take the log.`,
+      ({ at }) => `Small stuff ${at}. The more foam, the better, boet.`,
+      () => `Shortboards stay in the bakkie. It's a log day.`,
+      ({ at }) => `Slow and small ${at}. Trim it on the longboard.`,
+      ({ at }) => `Nothing scary ${at}. Longboard and a lekker tan.`,
+      ({ at }) => `Party-wave size ${at}. Logs for everyone.`,
+      () => `Not much size, lank style. Longboard it.`,
+      ({ at }) => `Small and smooth ${at}. Toes on the nose, boet.`,
+      () => `Big board, small waves, zero stress.`,
+      ({ at }) => `Too small for the shortie ${at}. The log will love it.`,
     ],
     boardShortboard: [
       ({ at }) => `Right in the slot ${at} — grab the daily driver, boet.`,
@@ -1050,6 +1183,19 @@ const PHRASES = {
       () => `Crisp and carvable — daily driver's day out.`,
       ({ at }) => `Snappy little walls ${at}. Perfect for the go-to, china.`,
       () => `Standard fun. Shortboard and send.`,
+      ({ at }) => `Shortboard o'clock ${at}, boet.`,
+      ({ at }) => `Clean walls ${at}. Give the lip a klap on the shortie.`,
+      () => `Not too big, not too small. Shortboard, sorted.`,
+      ({ at }) => `Kiff little canvas ${at}. Take the shortboard.`,
+      ({ at }) => `Pick the shortie and go rip ${at}, my bru.`,
+      ({ at }) => `Three to the beach ${at}. Usual shortboard, usual jol.`,
+      ({ at }) => `Good shape, good push ${at}. Thruster time.`,
+      () => `Your everyday shortboard was made for this.`,
+      ({ at }) => `Lekker sections ${at}. Pack the shortie.`,
+      ({ at }) => `Fins-out kind of day ${at}. Shortboard, china.`,
+      () => `No need to overthink it: standard shortboard.`,
+      ({ at }) => `Tidy and lively ${at}. Shortboard for the win.`,
+      () => `Wax the shortie, stretch the hammies, go.`,
     ],
     boardStepUp: [
       ({ size, at }) => `${size} and meaning it ${at} — reach for the step-up, boet.`,
@@ -1062,6 +1208,19 @@ const PHRASES = {
       ({ size, at }) => `${size} and clean ${at}. Extra foam helps.`,
       ({ at }) => `Pushing hard ${at}. Time for the step-up.`,
       () => `Substance, not just size. Step up and commit, china.`,
+      ({ at }) => `Brave pants on ${at}. Take the step-up.`,
+      ({ at }) => `Yoh, there's size ${at}. Step-up and a strong leash.`,
+      () => `Hectic out there. Step-up, and know your limits.`,
+      ({ at }) => `Serious water moving ${at}. Pack the step-up, boet.`,
+      () => `Leave the fish at home. This needs a step-up.`,
+      ({ at }) => `Size ${at}, my bru. More board, more paddle, more better.`,
+      () => `Check your leash, then check it again. Step-up day.`,
+      ({ at }) => `The ocean's got gees ${at}. Ride the step-up.`,
+      ({ at }) => `Chunky sets ${at}. Get in early on a step-up.`,
+      () => `If in doubt, don't go out. If you're keen, step-up.`,
+      ({ at }) => `Lank water moving ${at}. Take the bigger board.`,
+      ({ at }) => `Expect a klap or two ${at}. Step-up, no heroes.`,
+      () => `Vasbyt on the paddle out. The step-up will help.`,
     ],
     boardMidlength: [
       ({ at }) => `Long-period and lined-up ${at} — made for the midlength, boet.`,
@@ -1074,6 +1233,19 @@ const PHRASES = {
       ({ at }) => `Open and cruisy ${at}. One for the mid glide, china.`,
       () => `Clean spacing, soft power. Egg it, boet.`,
       ({ at }) => `Peeling and patient ${at}. Midlength heaven.`,
+      ({ at }) => `Groundswell and clean faces ${at}. Midlength, my bru.`,
+      () => `Long lines, long turns. Take the mid.`,
+      ({ at }) => `Midlength mode ${at}: set the rail and go.`,
+      ({ at }) => `Kiff lines ${at}. The mid will make it look easy.`,
+      ({ at }) => `No rush ${at}. Pick a good one on the mid.`,
+      () => `Sit out the back, wait for the set, glide the mid.`,
+      ({ at }) => `Big smooth arcs ${at}. Midlength, sorted.`,
+      ({ at }) => `Clean lines ${at}. Less hopping, more flowing on the mid.`,
+      () => `The mid catches it early and rides it long.`,
+      ({ at }) => `Lekker long lines ${at}. Midlength and patience, boet.`,
+      () => `One turn where the shortie needs three. Midlength day.`,
+      ({ at }) => `Smooth operator stuff ${at}. Grab the midlength.`,
+      ({ at }) => `Groomed and spaced out ${at}. The mid is the one.`,
     ],
     boardFish: [
       ({ at }) => `Soft and mushy ${at}, boet — pull out the fish.`,
@@ -1086,12 +1258,33 @@ const PHRASES = {
       ({ at }) => `Crumbly and slow ${at}. The fish keeps it moving.`,
       () => `Make your own speed. Twin-fin weather, boet.`,
       ({ at }) => `Soft fat little walls ${at}. Groveler or fish, all smiles.`,
+      ({ at }) => `Bit of a mess ${at}. The fish doesn't mind.`,
+      ({ at }) => `Not pretty ${at}, but the fish makes it a jol.`,
+      ({ at }) => `Scrappy ${at}, my bru. Fish or stay dry.`,
+      () => `Volume is your friend. Take the fish.`,
+      ({ at }) => `Twin fins and low expectations ${at}.`,
+      ({ at }) => `Swak surf ${at}. The fish will save it.`,
+      () => `Average waves, lekker board. Fish it.`,
+      ({ at }) => `More foam, more fun ${at}. Groveler time.`,
+      ({ at }) => `Let the fish do the hard work ${at}, boet.`,
+      ({ at }) => `Pap little sections ${at}. Fish through the flat bits.`,
+      ({ at }) => `It's a grovel ${at}. Short, fat and fishy, please.`,
+      ({ at }) => `The shortie will sulk ${at}. Take the fish.`,
+      () => `Skip the thruster, china. This one's for the fish.`,
     ],
   },
 };
 
 function ratingWord(bandCls) {
-  return VOICE.befok[bandCls] || bandCls;
+  const words = VOICE.befok[bandCls];
+  if (!words) return bandCls;
+  const date = STATE.days[STATE.dayIdx]?.date || '';
+  return words[hashStr(`rating|${bandCls}|${date}`) % words.length];
+}
+
+function renderSlogan() {
+  const today = new Date().toDateString();
+  $('#slogan').textContent = SLOGANS[hashStr(`slogan|${today}`) % SLOGANS.length];
 }
 
 // Stable string hash → non-negative int, used to pick a phrasing from a seed.
@@ -1164,6 +1357,10 @@ function swellApproach(h, b) {
     'coming in pretty straight',
     'a bit shutdown-prone',
     'straight enough to close sections',
+    'dead straight at the beach',
+    'marching straight in',
+    'head-on, so watch for close-outs',
+    'walling up more than peeling',
   ], 'approach-straight');
   if (off <= 55) return pick([
     'angled enough to run',
@@ -1171,6 +1368,10 @@ function swellApproach(h, b) {
     'coming in with a useful angle',
     'peeling enough to link a few',
     'running down the bank nicely',
+    'at a kiff angle for a longer ride',
+    'angled nicely down the line',
+    'set up just right for a wall',
+    'coming in on a lekker angle',
   ], 'approach-run');
   if (off <= 90) return pick([
     'side-on and a little shifty',
@@ -1178,6 +1379,10 @@ function swellApproach(h, b) {
     'angled but not perfectly organised',
     'a touch sideways with some wobble',
     'shifty but still worth watching',
+    'coming in skew',
+    'quite side-on, so pick your peaks',
+    'on a skew angle and a bit scattered',
+    'hitting the bank from the side',
   ], 'approach-side');
   return pick([
     'mostly wrapping in',
@@ -1185,6 +1390,10 @@ function swellApproach(h, b) {
     'bending in with less drive',
     'sneaking in around the corner',
     'a little soft from the wrap',
+    'taking the long way round',
+    'arriving tired after the bend',
+    'mostly passing by, with some leaking in',
+    'bending a long way to get here',
   ], 'approach-wrap');
 }
 
@@ -1197,6 +1406,11 @@ function periodSimple(p, h, b) {
     'longer-period pulses',
     'cleaner pulses with time between sets',
     'organised groundswell lines',
+    'lank time between sets',
+    'long, strong groundswell',
+    'deep-ocean lines with real push',
+    'big gaps and proper sets',
+    'well-travelled groundswell',
   ], 'period-long');
   if (p >= 9) return pick([
     'decent spacing',
@@ -1205,6 +1419,11 @@ function periodSimple(p, h, b) {
     'fairly clean intervals',
     'enough period to stand up properly',
     'workable lines between the lulls',
+    'a steady rhythm',
+    'middling period with fair push',
+    'reasonable gaps between waves',
+    'a decent beat to the sets',
+    'not rushed, not epic spacing',
   ], 'period-mid');
   if (p >= 7) return pick([
     'shorter-period peaks',
@@ -1213,6 +1432,11 @@ function periodSimple(p, h, b) {
     'a quicker, punchier rhythm',
     'short-period runners',
     'a bit rushed between sets',
+    'waves close behind each other',
+    'busy little sets',
+    'short gaps and quick peaks',
+    'a hurried beat',
+    'not much rest between waves',
   ], 'period-short');
   return pick([
     'short, choppy spacing',
@@ -1221,6 +1445,11 @@ function periodSimple(p, h, b) {
     'stacked-up little peaks',
     'noisy windswell spacing',
     'short-period crumble',
+    'wave on top of wave',
+    'washing-machine spacing',
+    'jumbled windswell',
+    'no real gaps between waves',
+    'scrappy, stacked-up chop',
   ], 'period-chop');
 }
 
@@ -1386,7 +1615,7 @@ function renderHomeRead(cards, day) {
         window: windowShort(light).toLowerCase(),
         wind: read.wind,
         swell: read.swell,
-      }, `${b.id}|${day?.date || ''}`) : `No good window. Wind is ${read.wind}; swell is ${read.swell}.`}</p>
+      }, `${b.id}|${day?.date || ''}`) : phrase('noWindow', { wind: read.wind, swell: read.swell }, `${b.id}|${day?.date || ''}`)}</p>
       ${renderBoardCall(b, h, day)}
       <div class="today-strip">
         <div><span>Tide at ${fmtTime(h.time)}</span><b>${tideLine(h)}</b></div>
@@ -2350,6 +2579,7 @@ function tideGraph(c, cur, isToday) {
 }
 
 function render() {
+  renderSlogan();
   renderViewTabs();
   renderTabs();
   renderControls();
@@ -2361,7 +2591,8 @@ function render() {
 }
 
 async function load() {
-  $('#breakList').innerHTML = '<div class="loading">Loading forecast…</div>';
+  const line = LOADING_LINES[Math.floor(Math.random() * LOADING_LINES.length)];
+  $('#breakList').innerHTML = `<div class="loading">${line}</div>`;
   try {
     const { marine, wind, multiMarine, multiWind } = await fetchAll();
     const series = buildSeries(marine, wind, multiMarine, multiWind);
