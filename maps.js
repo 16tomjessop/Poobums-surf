@@ -44,7 +44,7 @@ const SpotMap = (() => {
   function unpack(raw) {
     const outer = decode(raw.o, OUTER), n = OUTER.n / 2, q = n / 2, depth = new Float32Array(n * n);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) depth[y * n + x] = outer.depth[(y + q) * OUTER.n + x + q];
-    return { pin: raw.pin, mask: raw.m, near: { n, dx: OUTER.dx, depth }, inner: decode(raw.i, INNER) };
+    return { pin: raw.pin, piers: raw.piers || [], mask: raw.m, near: { n, dx: OUTER.dx, depth }, inner: decode(raw.i, INNER) };
   }
 
   // One byte a cell: 1–127 is sea depth, square-rooted; 128 and up is land.
@@ -77,7 +77,7 @@ const SpotMap = (() => {
   }
 
   function openSeaSpread(fromDeg, period) {
-    const spread = (period >= 13 ? 18 : period >= 9 ? 22 : 28) * RAD;
+    const spread = (period >= 13 ? 11 : period >= 9 ? 13 : 17) * RAD;
     const to = (fromDeg + 90) * RAD;          // "from" compass bearing → travel angle
     const E = new Float32Array(DIRS);
     let sum = 0;
@@ -499,6 +499,7 @@ const SpotMap = (() => {
       g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
       g.lineCap = 'round';
       this.drawSwell(g, w);
+      this.drawPiers(g, w);
     }
 
     /* Every mark is a short piece of wave crest, and some carry an arrow. On a clean
@@ -532,6 +533,26 @@ const SpotMap = (() => {
         const a = (k + 1) / 5;
         g.strokeStyle = `rgba(240,255,244,${0.62 * a})`; g.lineWidth = 1.3; g.stroke(crest[k]);
         g.strokeStyle = `rgba(255,255,255,${a})`; g.lineWidth = 1.2; g.stroke(arrow[k]);
+      }
+    }
+
+    // Too thin for the photo to show well. Names join in once there's room for them.
+    drawPiers(g, w) {
+      const { zoom, x, y } = this.view, wide = Math.max(2.5, 10 / PHOTO_M * w * zoom);
+      for (const { name, line } of this.map.piers) {
+        const [[ax, ay], [bx, by]] = line.map(([u, v]) => [(u - x) * zoom * w, (v - y) * zoom * w]);
+        const path = new Path2D();
+        path.moveTo(ax, ay); path.lineTo(bx, by);
+        g.strokeStyle = 'rgba(8,26,34,0.85)'; g.lineWidth = wide + 2; g.stroke(path);
+        g.strokeStyle = '#f3ead8'; g.lineWidth = wide; g.stroke(path);
+        if (zoom < 1.6) continue;
+        g.font = '700 11px system-ui, sans-serif';
+        g.textBaseline = 'middle';
+        g.lineJoin = 'round';
+        g.strokeStyle = 'rgba(8,26,34,0.85)'; g.lineWidth = 3;
+        g.strokeText(name, bx + wide / 2 + 6, by);
+        g.fillStyle = '#fff';
+        g.fillText(name, bx + wide / 2 + 6, by);
       }
     }
 

@@ -22,10 +22,10 @@ const BASE_BREAKS = [
     lat: -29.8680, lon: 31.0450, facing: 95, minH: 0.5, idealH: 1.4, maxH: 2.8,
     note: 'Ocean Eye spot. Durban beachfront beach break; tune this profile after a few local checks.' },
   { id: 'batterybeach', name: 'Battery Beach', region: 'Kwa-Zulu Natal', zone: 'Town', oceanEye: 'battery-beach', camStatus: 'Online',
-    lat: -29.8435, lon: 31.0425, facing: 100, minH: 0.6, idealH: 1.5, maxH: 3.0,
+    lat: -29.8435, lon: 31.0376, facing: 100, minH: 0.6, idealH: 1.5, maxH: 3.0,
     note: 'Ocean Eye spot. Durban beachfront beach break; same wind pattern as the central beaches.' },
   { id: 'bayofplenty', name: 'Bay of Plenty', region: 'Kwa-Zulu Natal', zone: 'Town', oceanEye: 'bay-of-plenty', camStatus: 'Online',
-    lat: -29.8490, lon: 31.0460, facing: 100, minH: 0.6, idealH: 1.6, maxH: 3.2,
+    lat: -29.8490, lon: 31.0386, facing: 100, minH: 0.6, idealH: 1.6, maxH: 3.2,
     note: 'Ocean Eye spot. Holds a touch more size than North Beach. Likes clean W/NW wind.' },
   { id: 'bikebean', name: 'Bike & Bean', region: 'Kwa-Zulu Natal', zone: 'Town', oceanEye: 'bike-bean', camStatus: 'Online',
     lat: -29.8368, lon: 31.0397, facing: 100, minH: 0.5, idealH: 1.4, maxH: 2.8,
@@ -34,10 +34,10 @@ const BASE_BREAKS = [
     lat: -29.8580, lon: 31.0445, facing: 98, minH: 0.5, idealH: 1.5, maxH: 3.0,
     note: 'Ocean Eye spot. Central Durban beach break with variable sandbanks.' },
   { id: 'newpier', name: 'New Pier', region: 'Kwa-Zulu Natal', zone: 'Town', oceanEye: 'new-pier', camStatus: 'Online',
-    lat: -29.8605, lon: 31.0450, facing: 100, minH: 0.6, idealH: 1.7, maxH: 3.4,
+    lat: -29.8536, lon: 31.0410, facing: 100, minH: 0.6, idealH: 1.7, maxH: 3.4,
     note: 'Ocean Eye spot. Pier-influenced beach break; tune banks as the sand changes.' },
   { id: 'northbeach', name: 'North Beach', region: 'Kwa-Zulu Natal', zone: 'Town', oceanEye: 'north-beach', camStatus: 'Online',
-    lat: -29.8535, lon: 31.0440, facing: 100, minH: 0.6, idealH: 1.6, maxH: 3.2,
+    lat: -29.8516, lon: 31.0400, facing: 100, minH: 0.6, idealH: 1.6, maxH: 3.2,
     note: 'Ocean Eye spot. Beachie. Best on a clean E/ESE swell with light W/NW. NE blows it out.' },
   { id: 'pyc', name: 'PYC', region: 'Kwa-Zulu Natal', zone: 'Town', oceanEye: 'pyc', camStatus: 'Online',
     lat: -29.8700, lon: 31.0465, facing: 95, minH: 0.5, idealH: 1.4, maxH: 2.8,
@@ -2411,6 +2411,22 @@ function spotMapPanel(b) {
     </section>`;
 }
 
+/* Swell from behind the cape reaches these spots only by bending around it, and the
+   forecast's grid is too coarse to show that. In satellite photos it always arrives from
+   about `limit`, so swell forecast from up to 60° behind that is brought back to it. */
+const CAPE_LIMIT = {
+  jeffreysbay: { limit: 174, behind: 1 },     // 1: the blocked side is clockwise of the limit
+  stfrancisbay: { limit: 171, behind: 1 },
+  houtbay: { limit: 235, behind: -1 },
+  melkbos: { limit: 239, behind: -1 },
+};
+function swellAtMap(id, from) {
+  const cape = CAPE_LIMIT[id];
+  if (!cape) return from;
+  const past = (from - cape.limit) * cape.behind;
+  return past > 0 && past <= 60 ? cape.limit : from;
+}
+
 /* How much of the open-sea swell gets to the spot. Words, not metres, because the
    seabed close to shore isn't known well enough for a number. */
 function shelterText(share) {
@@ -2467,7 +2483,7 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   };
   const showHour = () => {
     const h = hours[+slider.value];
-    player.show({ from: h.swellDir, period: h.swellPer });
+    player.show({ from: swellAtMap(c.break.id, h.swellDir), period: h.swellPer });
     const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
     const wind = `${compass(h.windDir)} ${Math.round(h.windSpd)} km/h`;
     part('open').innerHTML = `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>`;
