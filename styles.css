@@ -1031,9 +1031,9 @@ body {
 
 .cam,
 .detail > .detail-head,
-.detail > .stat-grid,
-.detail > .stat-hint,
-.detail > .stat-graph,
+.detail-now > .stat-grid,
+.detail-now > .stat-hint,
+.detail-now > .stat-graph,
 .detail > .detail-sub,
 .detail > .tide-svg,
 .detail > .q-svg,
@@ -1269,8 +1269,9 @@ body {
     margin: 0;
   }
 
-  .detail .two-hour-overview > .sun-time {
-    grid-column: 1 / -1;
+  /* First light and sunrise share the top row; sunset fills the gap after the last slot. */
+  .detail .two-hour-overview > .sunset {
+    justify-content: center;
   }
 
   /* Same-spot day picker: a grid of days instead of one long column. */
@@ -1289,17 +1290,17 @@ body {
   }
 
   .detail .two-hour-overview {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  /* Graphs are drawn on a fixed ~700px canvas and scale with their box; on a
-     full-width landscape card that blows the labels up, so cap and centre them. */
-  .break-card.open .q-svg,
-  .break-card.open .tide-svg,
-  .break-card.open .mg-svg {
-    max-width: 860px;
-    margin-left: auto;
-    margin-right: auto;
+  .detail .two-hour-overview > .first-light,
+  .detail .two-hour-overview > .sunrise {
+    grid-column: span 2;
+  }
+
+  /* Two full weeks, one above the other. */
+  .spot-day-list {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 }
 
@@ -1358,3 +1359,29 @@ body {
 .map-time input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px;
   border-radius: 50%; border: 0; background: var(--accent); }
 .map-time input::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--accent); }
+
+/* On an iPad the map sits beside the numbers instead of filling the screen. Its size
+   follows the screen height too, so the map and its slider fit in view together. */
+@media (min-width: 700px) {
+  .detail-top { --map: clamp(300px, 100vh - 330px, 500px);
+    display: grid; grid-template-columns: min(50%, var(--map)) minmax(0, 1fr); align-items: start; }
+  @supports (height: 100svh) { .detail-top { --map: clamp(300px, 100svh - 330px, 500px); } }
+  .spot-map { margin-left: 16px; }
+  .spot-map > :not(.map-box) { margin-left: 0; margin-right: 0; }
+  .map-box { border-radius: 12px; }
+  .detail-now { padding-top: 14px; }
+  .detail-now > .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail-now > .stat-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .detail-now .quick-read h3 { font-size: 26px; line-height: 1.05; }
+  .detail-top > .detail-now:only-child { grid-column: 1 / -1; }   /* spots without a map */
+
+  /* all 14 days fit without scrolling */
+  .day-tabs { gap: 6px; }
+  .day-tab { flex: 1 1 0; min-width: 44px; padding-left: 2px; padding-right: 2px; }
+}
+
+@media (min-width: 1060px) {
+  .detail-now > .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .detail-now > .stat-grid > :last-child:nth-child(odd) { grid-column: auto; }
+  .detail-now .quick-read h3 { font-size: 30px; }
+}

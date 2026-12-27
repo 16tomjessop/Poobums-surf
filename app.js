@@ -1643,10 +1643,22 @@ function confBadge(h) {
   return `<span class="conf-badge ${c.cls}" title="Agreement across ${c.n} forecast models">${c.label} confidence</span>`;
 }
 
-function renderSpotOverview(c, b, cur, day, tide) {
+function renderQuickRead(c, b, cur, day) {
   const co = components(b, cur);
   const bnd = band(cur.score);
   const read = surfSummary(cur, b);
+  return `
+    <section class="quick-read">
+      <span>Quick overview</span>
+      <h3>${ratingWord(bnd.cls)}: ${co.size.text} with ${read.wind} wind.</h3>
+      <p>${windowShort(daylightHours(c, day))}. Swell is ${read.swell}, with ${co.clean.text.toLowerCase()} surface.${cur.tideState ? ` The tide is ${tideSentence(cur)}.` : ''}</p>
+      ${renderBoardCall(b, cur, day)}
+      ${ratingPills(cur)}
+      ${confBadge(cur)}
+    </section>`;
+}
+
+function renderSpotOverview(c, b, cur, day, tide) {
   const hours = c.dayHours || [];
   const slotWindows = [[4, 6], [6, 8], [8, 10], [10, 12], [12, 14], [14, 16], [16, 18]];
   const slots = [];
@@ -1684,14 +1696,6 @@ function renderSpotOverview(c, b, cur, day, tide) {
   const sunrise = day?.sunrise ? fmtTime(day.sunrise) : null;
   const sunset = day?.sunset ? fmtTime(day.sunset) : null;
   return `
-    <section class="quick-read">
-      <span>Quick overview</span>
-      <h3>${ratingWord(bnd.cls)}: ${co.size.text} with ${read.wind} wind.</h3>
-      <p>${windowShort(daylightHours(c, day))}. Swell is ${read.swell}, with ${co.clean.text.toLowerCase()} surface.${cur.tideState ? ` The tide is ${tideSentence(cur)}.` : ''}</p>
-      ${renderBoardCall(b, cur, day)}
-      ${ratingPills(cur)}
-      ${confBadge(cur)}
-    </section>
     <section class="two-hour-overview" aria-label="Two hour overview">
       ${firstLight ? `<div class="sun-time first-light">First light ${firstLight}</div>` : ''}
       ${sunrise ? `<div class="sun-time sunrise">Sunrise ${sunrise}</div>` : ''}
@@ -1903,7 +1907,7 @@ function renderBreaks() {
       wrap.hidden = false;
       wrap.dataset.open = key;
       btn.classList.add('active');
-      wrap.innerHTML = metricGraph(STAT_DETAIL.hours, key, STAT_DETAIL.cur, STAT_DETAIL.isToday);
+      wrap.innerHTML = metricGraph(STAT_DETAIL.hours, key, STAT_DETAIL.cur, STAT_DETAIL.isToday, wrap.clientWidth);
     });
     // tap a square in the factor grid → show its numbers, tap again to clear
     const cells = card.querySelectorAll('[data-cell]');
@@ -1992,8 +1996,13 @@ function renderDetail(c, b, cur, isToday, day) {
 
   return `
     <div class="detail">
-      ${spotMapPanel(b)}
-      ${stats}
+      <div class="detail-top">
+        ${spotMapPanel(b)}
+        <div class="detail-now">
+          ${stats}
+          ${renderQuickRead(c, b, cur, day)}
+        </div>
+      </div>
       ${renderSpotOverview(c, b, cur, day, tide)}
       ${camPanel(b)}
       ${graph}
@@ -2030,12 +2039,13 @@ const STAT_METRICS = {
 /* Charts scale with their box, so draw them on a narrower canvas on phones or the
    labels shrink with it. */
 const WIDE = window.matchMedia('(min-width: 700px)');
-WIDE.addEventListener('change', () => { if (STATE.days.length) renderBreaks(); });
-const chartWidth = wide => WIDE.matches ? wide : 350;
+const FULL = window.matchMedia('(min-width: 1060px)');   // iPad on its side
+[WIDE, FULL].forEach(q => q.addEventListener('change', () => { if (STATE.days.length) renderBreaks(); }));
+const chartWidth = wide => FULL.matches ? 1100 : WIDE.matches ? wide : 350;
 
 /* Line graph of a single metric across the day's daylight hours. Returns an SVG
-   string, drawn on tap of a stat block. Auto-scales the y-axis to the data. */
-function metricGraph(hours, key, cur, isToday) {
+   string, drawn on tap of a stat block, `width` being the room it has. Auto-scales the y-axis to the data. */
+function metricGraph(hours, key, cur, isToday, width) {
   const cfg = STAT_METRICS[key];
   if (!cfg) return '';
   const pts = hours
@@ -2050,7 +2060,7 @@ function metricGraph(hours, key, cur, isToday) {
   min -= padV; max += padV;
   const span = max - min || 1;
 
-  const W = chartWidth(700), H = 165, padL = 48, padR = 14, padTop = 26, padBot = 26;
+  const W = clamp(width, 350, 700), H = 165, padL = 48, padR = 14, padTop = 26, padBot = 26;
   const plotW = W - padL - padR, plotH = H - padTop - padBot, baseY = padTop + plotH;
   const X = i => padL + (pts.length === 1 ? plotW / 2 : i / (pts.length - 1) * plotW);
   const Y = v => padTop + (1 - (v - min) / span) * plotH;
