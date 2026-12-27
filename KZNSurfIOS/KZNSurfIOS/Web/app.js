@@ -114,7 +114,7 @@ const BASE_BREAKS = [
   { id: 'umkomaas', name: 'Umkomaas', region: 'Kwa-Zulu Natal', zone: 'South Coast', oceanEye: 'umkomaas', camStatus: 'Online',
     lat: -30.2065, lon: 30.8000, facing: 128, minH: 0.7, idealH: 1.8, maxH: 3.5,
     note: 'Ocean Eye spot. South of Durban, SE swell and W/NW wind are the useful pattern.' },
-  { id: 'gonubie', name: 'Gonubie', region: 'Eastern Cape', zone: 'Eastern Cape', oceanEye: 'gonubie', camStatus: 'Online',
+  { id: 'gonubie', name: 'Gonubie', region: 'Eastern Cape', zone: 'East London', oceanEye: 'gonubie', camStatus: 'Online',
     lat: -32.9390, lon: 28.0210, facing: 145, minH: 0.8, idealH: 2.0, maxH: 4.0,
     note: 'Ocean Eye spot. Eastern Cape point/beach area; longer-period S/SE swell usually has more energy.' },
   { id: 'coffeebay', name: 'Coffee Bay', region: 'Eastern Cape', zone: 'Wild Coast',
@@ -261,6 +261,7 @@ function normalizeSpot(spot) {
     isUserSpot: !!spot.isUserSpot,
     name: String(spot.name || 'New spot').trim(),
     region: String(spot.region || 'Custom').trim(),
+    zone: String(spot.zone || '').trim(),
     oceanEye: spot.oceanEye || '',
     breakType: spot.breakType || inferBreakType(spot.note),
     lat: num(spot.lat),
@@ -297,7 +298,7 @@ function buildBreakList() {
   CUSTOM_SPOTS.forEach(saved => {
     const base = byId.get(saved.id);
     if (base) {
-      byId.set(saved.id, normalizeSpot({ ...base, ...saved, custom: false, isUserSpot: false }));
+      byId.set(saved.id, normalizeSpot({ ...base, ...saved, zone: saved.zone || base.zone, custom: false, isUserSpot: false }));
     } else {
       byId.set(saved.id, normalizeSpot({ ...saved, custom: true, isUserSpot: true }));
     }
@@ -1769,6 +1770,24 @@ function hourBars(hours, nowTime) {
     `<i class="${heatClass(h.score)}${h.time === nowTime ? ' now' : ''}" style="height:${Math.round(clamp(h.score, 1, 10) * 10)}%"></i>`).join('')}</div>`;
 }
 
+/* All Spots: provinces and their areas keep the order of the spot list, and the
+   spots inside each area run A to Z. An area is only named when its province has
+   more than one, counting spots the search has hidden so headings stay put. */
+function groupSpots(cards) {
+  const uniq = xs => [...new Set(xs)];
+  return uniq(BREAKS.map(b => b.region)).map(region => {
+    const zones = uniq(BREAKS.filter(b => b.region === region).map(b => b.zone));
+    return {
+      region,
+      areas: zones.map(zone => ({
+        title: zones.length > 1 ? zone || 'Other spots' : '',
+        cards: cards.filter(c => c.break.region === region && c.break.zone === zone)
+          .sort((a, b) => a.break.name.localeCompare(b.break.name)),
+      })).filter(a => a.cards.length),
+    };
+  }).filter(g => g.areas.length);
+}
+
 function renderBreaks() {
   const day = STATE.days[STATE.dayIdx];
   const list = $('#breakList');
@@ -1833,10 +1852,10 @@ function renderBreaks() {
       </div>
       <div class="spot-rows">${cards.map(row).join('')}</div>`;
   } else {
-    const regions = [...new Set(cards.map(c => c.break.region))];
-    list.innerHTML = regions.map((region, i) => `
+    list.innerHTML = groupSpots(cards).map(({ region, areas }, i) => `
       <div class="spots-head"><h2>${esc(region)}</h2>${i === 0 ? `<span>${when}</span>` : ''}</div>
-      <div class="spot-rows">${cards.filter(c => c.break.region === region).map(row).join('')}</div>`).join('');
+      ${areas.map(a => `${a.title ? `<h3 class="area-head">${esc(a.title)}</h3>` : ''}
+      <div class="spot-rows">${a.cards.map(row).join('')}</div>`).join('')}`).join('');
   }
   const reorderBtn = $('#reorderBtn');
   if (reorderBtn) reorderBtn.onclick = () => { STATE.reorder = !STATE.reorder; renderBreaks(); };
