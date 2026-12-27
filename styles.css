@@ -1173,6 +1173,8 @@ body {
 .spots-head h2 { font-family: Georgia, "Times New Roman", serif; font-size: 22px; line-height: 1.1; }
 .spots-head span { color: var(--muted); font-size: 13px; }
 .spots-head .tool-btn { margin-left: auto; min-height: 44px; font-size: 13px; }
+.area-head { margin-top: 6px; color: var(--muted); font-size: 15px; font-weight: var(--fw-strong); }
+.spots-head + .area-head { margin-top: 0; }
 .spot-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .break-card { scroll-margin-top: 84px; }   /* clear the sticky day tabs */
 .card-head { position: relative; align-items: center; }
