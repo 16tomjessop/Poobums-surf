@@ -1665,6 +1665,7 @@ function renderViewTabs() {
     btn.classList.toggle('active', btn.dataset.view === PREFS.view);
     btn.onclick = () => {
       PREFS.view = btn.dataset.view;
+      if (PREFS.view === 'surfs') return goSurfs('list');
       STATE.expanded = null;
       STATE.reorder = false;
       savePrefs();
@@ -1944,6 +1945,7 @@ function renderBreaks() {
   if (!cards.length) {
     list.innerHTML = isHome ? `
       ${renderHomeRead(recommendedCards, day)}
+      ${surfPrompt()}
       <section class="empty-state">
         <h2>Your Home is ready</h2>
         <p>Star spots from All Spots and they will live here.</p>
@@ -1955,6 +1957,7 @@ function renderBreaks() {
       </section>`;
     const showAll = $('#showAllSpots');
     if (showAll) showAll.onclick = () => { PREFS.view = 'spots'; savePrefs(); render(); };
+    wireSurfPrompt(list);
     return;
   }
 
@@ -1972,6 +1975,7 @@ function renderBreaks() {
   if (isHome) {
     list.innerHTML = `
       ${renderHomeRead(recommendedCards, day)}
+      ${surfPrompt()}
       <div class="spots-head">
         <h2>Your spots</h2><span>${when}</span>
         ${cards.length > 1 ? `<button class="tool-btn" id="reorderBtn" type="button">${STATE.reorder ? 'Done' : 'Reorder'}</button>` : ''}
@@ -1983,6 +1987,7 @@ function renderBreaks() {
       ${areas.map(a => `${a.title ? `<h3 class="area-head">${esc(a.title)}</h3>` : ''}
       <div class="spot-rows">${a.cards.map(row).join('')}</div>`).join('')}`).join('');
   }
+  wireSurfPrompt(list);
   const reorderBtn = $('#reorderBtn');
   if (reorderBtn) reorderBtn.onclick = () => { STATE.reorder = !STATE.reorder; renderBreaks(); };
 
@@ -2166,7 +2171,7 @@ const STAT_METRICS = {
    labels shrink with it. */
 const WIDE = window.matchMedia('(min-width: 700px)');
 const FULL = window.matchMedia('(min-width: 1060px)');   // iPad on its side
-[WIDE, FULL].forEach(q => q.addEventListener('change', () => { if (STATE.days.length && PREFS.view !== 'ask') renderBreaks(); }));
+[WIDE, FULL].forEach(q => q.addEventListener('change', () => { if (STATE.days.length && !OWN_PAGE()) renderBreaks(); }));
 const chartWidth = wide => FULL.matches ? 1100 : WIDE.matches ? wide : 350;
 
 /* Line graph of a single metric across the day's daylight hours. Returns an SVG
@@ -2776,14 +2781,19 @@ function tideGraph(c, cur, isToday) {
   </svg>`;
 }
 
+/* Ask Claude and My surfs: pages that work without the day tabs or a loaded forecast. */
+const OWN_PAGE = () => PREFS.view === 'ask' || PREFS.view === 'surfs';
+
 function render() {
   renderSlogan();
   renderViewTabs();
   renderTabs();
   renderControls();
-  const asking = PREFS.view === 'ask';
-  $('#dayTabs').hidden = asking;
-  if (asking) renderAsk(); else renderBreaks();
+  $('#dayTabs').hidden = OWN_PAGE() || !STATE.days.length;
+  if (PREFS.view === 'ask') renderAsk();
+  else if (PREFS.view === 'surfs') renderSurfs();
+  else if (STATE.days.length) renderBreaks();
+  else { $('#breakList').innerHTML = STATE.waiting; wireSurfPrompt($('#breakList')); }
   if (STATE.updated) {
     $('#updated').textContent = 'Updated ' + STATE.updated.toLocaleTimeString('en-ZA',
       { hour: '2-digit', minute: '2-digit' });
@@ -2792,20 +2802,23 @@ function render() {
 
 async function load() {
   const line = LOADING_LINES[Math.floor(Math.random() * LOADING_LINES.length)];
-  $('#breakList').innerHTML = `<div class="loading">${line}</div>`;
+  STATE.waiting = `<div class="loading">${line}</div>`;
+  renderViewTabs();
+  if (!OWN_PAGE()) $('#breakList').innerHTML = STATE.waiting;
   try {
     const { marine, wind, multiMarine, multiWind } = await fetchAll();
     const series = buildSeries(marine, wind, multiMarine, multiWind);
     STATE.days = groupDays(series);
     STATE.updated = new Date();
     if (STATE.dayIdx >= STATE.days.length) STATE.dayIdx = 0;
-    render();
+    saveForecast();
+    // someone may be typing on the other pages
+    if (!OWN_PAGE()) render();
   } catch (e) {
-    $('#breakList').innerHTML =
-      `<div class="loading error">Couldn't load forecast.<br><small>${e.message}</small><br>
-       <button id="retry">Retry</button></div>`;
-    const rb = document.getElementById('retry');
-    if (rb) rb.onclick = load;
+    STATE.waiting =
+      `<div class="loading error">Couldn't load forecast.<br><small>${esc(e.message)}</small><br>
+       <button id="retry" onclick="load()">Retry</button></div>${surfPrompt()}`;
+    if (!OWN_PAGE()) { $('#breakList').innerHTML = STATE.waiting; wireSurfPrompt($('#breakList')); }
   }
 }
 
@@ -2813,8 +2826,9 @@ async function load() {
    app.js/styles.css. Hosted use keeps this as a forecast-data refresh. */
 const LOCAL_DEV_HOSTS = ['127.0.0.1', 'localhost', '::1'];
 const isLocalDev = LOCAL_DEV_HOSTS.includes(location.hostname);
-$('#refreshBtn').onclick = () => { if (isLocalDev) location.reload(); else load(); };
+$('#refreshBtn').onclick = () => { if (isLocalDev) location.reload(); else { load(); surfSync(); } };
 load();
+surfSync();
 
 /* PWA service worker. For local development, disable it completely so design/code
    changes appear on a normal browser refresh. Offline caching only runs on a real

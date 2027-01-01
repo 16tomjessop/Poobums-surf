@@ -52,7 +52,7 @@ function loadAskChat() {
 
 const askNow = () => new Date().toLocaleString('en-CA', { timeZone: TZ, hourCycle: 'h23',
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
-const askDay = date => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-ZA',
+const askDay = date => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB',
   { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 /* Written once when a chat starts and then left alone: changing it mid-chat would

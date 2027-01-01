@@ -22,7 +22,7 @@ body { padding-bottom: env(safe-area-inset-bottom); max-width: 720px; margin: 0 
 .icon-btn:active { transform: scale(0.94); }
 
 /* main pages */
-.view-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 0 16px 10px; }
+.view-tabs { display: grid; grid-template-columns: repeat(4, auto); gap: 6px; padding: 0 16px 10px; }
 .view-tab { background: var(--card); border: 1px solid var(--line); color: var(--muted);
   border-radius: 12px; min-height: 44px; font-size: 13px; font-weight: 800; cursor: pointer; }
 .view-tab.active { background: var(--accent); border-color: var(--accent); color: #042133; }
@@ -1287,7 +1287,7 @@ body {
   }
 
   .view-tabs {
-    max-width: 560px;
+    max-width: 680px;
   }
 
   .detail .two-hour-overview {
@@ -1387,6 +1387,65 @@ body {
   .detail-now > .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .detail-now > .stat-grid > :last-child:nth-child(odd) { grid-column: auto; }
   .detail-now .quick-read h3 { font-size: 30px; }
+}
+
+/* ── My surfs ── */
+.surf-prompt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); font-size: 16px; }
+.surf-prompt b { font-size: 17px; }
+.surf-prompt .cam-btn, .surfs .cam-btn { min-height: 44px; font-size: 15px; }
+.surf-prompt .cam-btn { flex: none; }
+.surfs { width: 100%; max-width: 620px; margin: 8px auto 0; font-size: 16px; line-height: 1.5; }
+.surfs h2 { font-family: Georgia, "Times New Roman", serif; font-size: 28px; line-height: 1.1; }
+.surfs h3 { margin-top: 6px; font-size: 16px; }
+.surf-pane, .surf-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.surfs[data-page="list"] .surf-form, .surfs[data-page="form"] .surf-pane { display: none; }
+.surf-form textarea { width: 100%; padding: 14px; border: 2px solid var(--accent); border-radius: var(--radius-md); background: #fff;
+  color: var(--text); font: inherit; font-size: 17px; line-height: 1.45; resize: vertical; }
+.surf-form textarea::placeholder { color: var(--muted); }
+.surf-field { display: block; min-width: 0; }
+.surf-field span { display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; }
+.surf-field select, .surf-field input { -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; min-height: 48px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; color: var(--text); font: inherit; font-size: 16px; font-weight: 600; }
+.surf-field select { padding-right: 34px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%235f6e69' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 12px center; }
+.surf-when { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.surf-when label:first-child { grid-column: span 2; }
+.surf-score { border: 0; }
+.surf-score legend { margin-bottom: 6px; font-weight: 700; }
+.surf-score legend span { color: var(--muted); font-weight: 400; }
+.surf-score div { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.surf-score button { min-height: 48px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; color: var(--text);
+  font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
+.surf-score button[aria-pressed="true"] { border-color: #187a67; background: #187a67; color: #fff; }
+.surf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.surf-row { display: flex; gap: 14px; width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.surf-mark { flex: none; width: 44px; height: 44px; border-radius: 10px; background: #e5d4ad; font-size: 19px; font-weight: 800; line-height: 44px; text-align: center; }
+.surf-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.surf-text b { font-size: 17px; }
+.surf-day { color: var(--muted); font-size: 15px; }
+.surf-words { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.surf-state { color: #166d5b; font-size: 14px; font-weight: 700; }
+.surf-state.new { color: #9a4a22; }
+.surf-full { font-size: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.surf-facts { padding: 2px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); }
+.surf-facts div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; }
+.surf-facts div + div { border-top: 1px solid var(--line); }
+.surf-facts dt { color: var(--muted); }
+.surf-facts dd { font-weight: 600; text-align: right; }
+.surf-change { display: flex; flex-direction: column; gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); }
+.surf-change span:first-child, .surf-change s { color: var(--muted); }
+.surf-change p { font-family: Georgia, "Times New Roman", serif; font-size: 28px; line-height: 1.2; }
+.surf-actions { display: flex; gap: 8px; }
+.surf-link { align-self: flex-start; min-height: 44px; border: 0; background: none; color: #166d5b; font: inherit; font-weight: 700; cursor: pointer; }
+.surfs a.cam-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.surf-form > .cam-btn { min-height: 48px; font-size: 16px; }
+.surf-form > .cam-btn, .surf-pane > .cam-btn { justify-content: center; text-align: center; }
+.surfs .ask-small { color: var(--muted); font-size: 14px; line-height: 1.4; }
+@media (min-width: 700px) {
+  .surfs.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; max-width: 1000px; align-items: start; }
+  .surfs.two .surf-form, .surfs.two .surf-pane { display: flex; }
+  .surfs.two .surf-head .cam-btn { display: none; }
 }
 
 /* ── Ask Claude ── */
