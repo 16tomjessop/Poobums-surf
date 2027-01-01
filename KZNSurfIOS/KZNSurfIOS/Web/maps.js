@@ -5,8 +5,8 @@
      <id>.webp  a 5.2 km square satellite photo, north up
      <id>.js    the sea depth and land height around it, plus a sea outline
 
-   The forecast gives one swell for the open sea. This file works out what the
-   land does to it:
+   The forecast gives up to three swells for the open sea, and each is drawn with its
+   own marks. This file works out what the land does to them:
             each direction of a spread of swell is carried in from the open sea.
             Land blocks it, shallow water slows, bends and lifts it, and it
             leaks into the shadow behind a headland. (The same balance SWAN
@@ -199,15 +199,24 @@ const SpotMap = (() => {
     // the smooth surface whose slope best matches those wavenumbers
     for (let it = 0; it < 220; it++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const i = y * n + x;
-      let sum = 0, weight = 0;
-      const link = (j, slope) => { const w = Math.min(sure[i], sure[j]); sum += w * (phase[j] + slope); weight += w; };
-      if (x) link(i - 1, (px[i] + px[i - 1]) / 2);
-      if (x < n - 1) link(i + 1, -(px[i] + px[i + 1]) / 2);
-      if (y) link(i - n, (py[i] + py[i - n]) / 2);
-      if (y < n - 1) link(i + n, -(py[i] + py[i + n]) / 2);
+      const here = sure[i];
+      let sum = 0, weight = 0, w;
+      if (x) { w = Math.min(here, sure[i - 1]); weight += w; sum += w * (phase[i - 1] + (px[i] + px[i - 1]) / 2); }
+      if (x < n - 1) { w = Math.min(here, sure[i + 1]); weight += w; sum += w * (phase[i + 1] - (px[i] + px[i + 1]) / 2); }
+      if (y) { w = Math.min(here, sure[i - n]); weight += w; sum += w * (phase[i - n] + (py[i] + py[i - n]) / 2); }
+      if (y < n - 1) { w = Math.min(here, sure[i + n]); weight += w; sum += w * (phase[i + n] - (py[i] + py[i + n]) / 2); }
       phase[i] += 1.9 * (sum / weight - phase[i]);
     }
     return { phase, pull };
+  }
+
+  // Height of all the swells at once, as a share of the same in the open sea. Energies add.
+  function together(parts) {
+    const all = parts.reduce((e, p) => e + p.h * p.h, 0), size = new Float32Array(INNER.n ** 2);
+    for (let i = 0; i < size.length; i++) {
+      size[i] = Math.sqrt(parts.reduce((e, { h, field }) => e + (h * field.size[i]) ** 2, 0) / all);
+    }
+    return size;
   }
 
   function sample(f, n, x, y) {
@@ -390,6 +399,7 @@ const SpotMap = (() => {
         p.y = y + (Math.random() * 1.3 - 0.15) / zoom;
         if (this.depthAt(p.x, p.y) > 0) break;
       }
+      p.place ??= Math.random();
       p.span = 50 + Math.random() * 90;
       p.life = midway ? p.span * Math.random() : p.span;
       if (this.swellNow) this.seat(p);
@@ -402,15 +412,25 @@ const SpotMap = (() => {
     }
 
     phaseAt(p) {
-      const f = this.swellNow, n = f.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
+      const f = this.fieldOf(p), n = f.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
       const cx = Math.max(0, Math.min(n - 1.001, x)), cy = Math.max(0, Math.min(n - 1.001, y));
       const k = sample(f.pull, n, x, y);      // carry the slope on past the edge of the photo
       return sample(f.phase, n, x, y) + k * ((x - cx) * sample(f.vx, n, x, y) + (y - cy) * sample(f.vy, n, x, y));
     }
 
+    /* Each mark belongs to one of the swells, and the bigger the swell the more marks it
+       has. A mark's place in the crowd is fixed, so few change swell from hour to hour. */
+    fieldOf(p) {
+      const { parts } = this.swellNow;
+      let i = 0;
+      while (i < parts.length - 1 && p.place > parts[i].upTo) i++;
+      return parts[i].field;
+    }
+
     // Put an arrow on the nearest crest, or somewhere near it when the swell is disorganised.
     seat(p) {
-      const loose = 1 - this.swellNow.order;
+      p.field = this.fieldOf(p);
+      const loose = 1 - p.field.order;
       p.stray = gauss() * (0.1 + 1.5 * loose);
       p.veer = gauss() * 30 * RAD * loose;
       this.ride(p, Infinity);
@@ -418,7 +438,7 @@ const SpotMap = (() => {
 
     // Move an arrow along so that it stays on its crest as the crest travels.
     ride(p, limit) {
-      const f = this.swellNow, n = f.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
+      const f = p.field, n = f.n, x = p.x * n - 0.5, y = p.y * n - 0.5;
       const behind = wrap(this.clock * 2 * Math.PI / f.period + p.stray - this.phaseAt(p));
       const go = Math.max(-limit, Math.min(limit, behind)) / sample(f.pull, n, x, y) / n;
       p.x += sample(f.vx, n, x, y) * go;
@@ -430,18 +450,20 @@ const SpotMap = (() => {
       return this.map.inner.depth[clampCell(y * n) * n + clampCell(x * n)];
     }
 
-    // swell: { from, period }
-    show(swell) {
+    // swells: [{ id, h, from, period }], each one followed from hour to hour by its id
+    show(swells) {
       const near = (v, step) => Math.round(v / step) * step;
-      const sk = `${near(swell.from, 3)}/${Math.max(4, Math.round(swell.period))}`;
-      const kept = (key, make) => {           // sliding back to an hour is instant
-        if (!this.fields.has(key)) this.fields.set(key, make());
-        return this.fields.get(key);
-      };
-      this.swellNow = kept(`swell ${sk}`, () => swellField(this.map, near(swell.from, 3), Math.max(4, Math.round(swell.period))));
-      if (this.riding !== this.swellNow) {    // new swell, new crests
-        this.riding = this.swellNow;
-        this.swell.forEach(p => this.seat(p));
+      const parts = swells.map(({ id, h, from, period }) => {
+        const dir = near(from, 3) % 360, per = Math.max(4, Math.round(period)), key = `${dir}/${per}`;
+        if (!this.fields.has(key)) this.fields.set(key, swellField(this.map, dir, per));   // sliding back to an hour is instant
+        return { id, h, field: this.fields.get(key) };
+      }).sort((a, b) => a.id - b.id);
+      const sum = parts.reduce((t, p) => t + p.h, 0), most = Math.max(...parts.map(p => p.h));
+      let upTo = 0;
+      parts.forEach(p => { p.upTo = upTo += p.h / sum; p.bold = p.h / most; });
+      this.swellNow = { parts, n: INNER.n, size: together(parts) };
+      for (const p of this.swell) {           // new swell, new crests
+        if (p.field !== this.fieldOf(p)) this.seat(p);
       }
       this.paintBase();
       this.draw();
@@ -506,14 +528,15 @@ const SpotMap = (() => {
        swell the pieces join into long lines; on a messy one they scatter and turn.
        Brighter and bigger where more swell gets through. */
     drawSwell(g, w) {
-      const f = this.swellNow, n = f.n, crest = [], arrow = [];
+      const n = INNER.n, crest = [], arrow = [];
       for (let k = 0; k < 5; k++) { crest.push(new Path2D()); arrow.push(new Path2D()); }
       const { zoom, x: left, y: top } = this.view, grow = Math.sqrt(zoom);
-      const half = (1.5 + 3.5 * f.order) * grow, every = 2 + Math.round(5 * f.order * zoom);
+      const bold = new Map(this.swellNow.parts.map(p => [p.field, 0.45 + 0.55 * p.bold]));
       this.swell.forEach((p, i) => {
+        const f = p.field, half = (1.5 + 3.5 * f.order) * grow, every = 2 + Math.round(5 * f.order * zoom);
         const x = p.x * n - 0.5, y = p.y * n - 0.5, s = Math.min(1.2, sample(f.size, n, x, y));
         const fade = Math.min(1, p.life / 14, (p.span - p.life) / 14);
-        const bright = (0.18 + 0.82 * s) * fade;
+        const bright = (0.18 + 0.82 * s) * fade * bold.get(f);
         if (bright < 0.06) return;
         const k = Math.min(4, bright * 5 | 0), big = 0.45 + 0.55 * s;
         const c = Math.cos(p.veer), q = Math.sin(p.veer), a = sample(f.vx, n, x, y), b = sample(f.vy, n, x, y);

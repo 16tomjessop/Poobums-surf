@@ -525,7 +525,8 @@ function cleanComp(windDir, windSpeed, offshore, waveH, swellH) {
 }
 
 /* SPACING between waves, from period — even corduroy lines vs shifty slop. */
-function spacingComp(swellPer) {
+function spacingComp(period) {
+  const swellPer = Math.round(period);        // go by the seconds shown beside the words
   if (swellPer >= 12) return { text: 'Long, even lines', cls: 'good' };
   if (swellPer >= 9)  return { text: 'Decent spacing',   cls: 'good' };
   if (swellPer >= 7)  return { text: 'Short & shifty',   cls: 'avg'  };
@@ -614,13 +615,15 @@ const FORECAST_DAYS = 14;   // Open-Meteo serves marine + wind out to 16; 14 kee
                             // out past ~7–10 days, so confidence drops gracefully.
 
 /* MULTI-MODEL CONSENSUS — instead of trusting one model, we pull swell from a
-   few independent wave models and wind from a few weather models, average them,
+   second wave model and wind from a few weather models, average them,
    and read the spread as a confidence signal. The single best_match request is
    still fetched separately as the baseline + tide/SST, so if these extra calls
    ever fail the app falls straight back to today's behaviour. */
 // Verified valid against the live Open-Meteo API for this coastline.
-// Waves: ECMWF WAM, DWD GWAM, NCEP GFS-Wave. Wind: ECMWF IFS, GFS, ICON.
-const WAVE_MODELS = ['ecmwf_wam025', 'gwam', 'ncep_gfswave025'];
+// Waves: NCEP GFS-Wave, next to the baseline (Météo-France here). Both list each swell
+// apart; ECMWF WAM and DWD GWAM only give one blended figure, which can't be matched up.
+// Wind: ECMWF IFS, GFS, ICON.
+const WAVE_MODEL = 'ncep_gfswave025';
 const WIND_MODELS = ['ecmwf_ifs025', 'gfs_global', 'icon_global'];
 
 const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
@@ -653,6 +656,121 @@ function swellConfidence(heights) {
   if (rel <= 0.25) return { label: 'High',   cls: 'conf-high', n: heights.length };
   if (rel <= 0.50) return { label: 'Medium', cls: 'conf-med',  n: heights.length };
   return { label: 'Low', cls: 'conf-low', n: heights.length };
+}
+
+/* ------------------------- following each swell -------------------------- */
+
+/* Several swells usually share the sea. A wave model lists them biggest first, hour
+   by hour, so when two are close in size they swap places in the list while nothing
+   changes in the water. So each swell is matched to itself from one step to the next,
+   and between models, by its direction and period, and only then averaged. */
+const SWELL_SLOTS = ['swell', 'secondary_swell', 'tertiary_swell', 'wind'];
+const SAME_SWELL = { turn: 30, stretch: 1.3 };     // most a swell may differ by: degrees, and ratio of periods
+const SWELL_STEP = 3, SWELL_GAP = 2;               // hours between steps; steps a swell may go missing for
+
+// What one model has in the water at hour k.
+function swellParts(hourly, k) {
+  const at = (slot, what) => hourly?.[`${slot}_wave_${what}`]?.[k];
+  return SWELL_SLOTS.map(slot => ({ h: at(slot, 'height'), dir: at(slot, 'direction'), per: at(slot, 'period'), wind: slot === 'wind' ? 1 : 0 }))
+    .filter(p => p.h >= 0.1 && p.per > 0 && p.dir != null);
+}
+
+/* times: local ISO hours. models: one function per model giving its parts at hour k.
+   Returns the swells for every hour: [[{ id, h, dir, per }]], the main one first.
+   Waves the local wind is still pushing count only as far as the models call them swell. */
+function followSwells(times, models, utcOffsetHours = 2) {
+  // The models give most swells every 3 hours (UTC) and the service fills in between,
+  // which invents directions halfway between two swells. Use only the real steps.
+  const steps = times.map((_, k) => k).filter(k => (+times[k].slice(11, 13) - utcOffsetHours + 24) % SWELL_STEP === 0);
+  const tracks = [];
+  steps.forEach((k, s) => {
+    const seen = models.map(parts => parts(k));
+    const live = tracks.filter(t => s - t.last <= SWELL_GAP + 1);
+    for (const parts of seen) {
+      const pairs = [];
+      for (const t of live) for (const p of parts) {
+        const turn = angleDiff(t.dir, p.dir) / SAME_SWELL.turn;
+        const stretch = Math.abs(Math.log(t.per / p.per)) / Math.log(SAME_SWELL.stretch);
+        if (turn <= 1 && stretch <= 1) pairs.push({ t, p, cost: turn + stretch });
+      }
+      pairs.sort((a, b) => a.cost - b.cost);
+      const used = new Set();
+      for (const { t, p } of pairs) {
+        if (used.has(t) || used.has(p)) continue;
+        used.add(t); used.add(p);
+        (t.at[s] ||= []).push(p);
+      }
+      for (const p of parts) if (!used.has(p)) {       // a swell not seen before
+        const t = { id: tracks.length, at: {}, dir: p.dir, per: p.per, last: s };
+        t.at[s] = [p];
+        tracks.push(t); live.push(t);
+      }
+    }
+    const total = seen.filter(p => p.length).map(parts => parts.reduce((e, p) => e + p.h * p.h, 0));
+    const here = live.filter(t => t.at[s]);
+    for (const t of here) {
+      const ps = t.at[s];
+      t.at[s] = { e: mean(ps.map(p => p.h * p.h)), dir: circMeanDeg(ps.map(p => p.dir)), per: mean(ps.map(p => p.per)), wind: mean(ps.map(p => p.wind)) };
+      t.dir = t.at[s].dir; t.per = t.at[s].per; t.last = s;
+    }
+    // a swell only one model lists must not make the whole sea bigger than the models say
+    const sum = here.reduce((e, t) => e + t.at[s].e, 0);
+    if (sum) here.forEach(t => { t.at[s].e *= mean(total) / sum; });
+  });
+
+  for (const t of tracks) {
+    const has = Object.keys(t.at).map(Number).sort((a, b) => a - b);
+    for (let i = 1; i < has.length; i++) for (let s = has[i - 1] + 1; s < has[i]; s++) {
+      t.at[s] = between(t.at[has[i - 1]], t.at[has[i]], (s - has[i - 1]) / (has[i] - has[i - 1]));
+    }
+    // real swells change slowly, so lean a little on the steps either side
+    const first = has[0], end = has[has.length - 1], raw = t.at;
+    t.at = {};
+    for (let s = first; s <= end; s++) {
+      const near = [raw[s - 1], raw[s], raw[s], raw[s + 1]].filter(Boolean);
+      t.at[s] = { e: mean(near.map(p => p.e * (1 - p.wind))), dir: circMeanDeg(near.map(p => p.dir)), per: mean(near.map(p => p.per)), wind: 0 };
+    }
+    t.steps = end - first + 1;
+  }
+  const real = tracks.filter(t => t.steps >= 3);
+  const lead = mainSwell(real, steps.length);
+
+  return times.map((_, k) => {
+    // where this hour falls between two steps
+    const pos = (k - steps[0]) / SWELL_STEP, s = Math.floor(pos), f = pos - s;
+    const swells = [];
+    for (const t of real) {
+      const a = t.at[s], b = t.at[s + 1];
+      const now = a && b ? between(a, b, f) : a ? { ...a, e: a.e * (1 - f) } : b ? { ...b, e: b.e * f } : null;
+      if (now && now.e > 0.0025) swells.push({ id: t.id, h: Math.sqrt(now.e), dir: now.dir, per: now.per });
+    }
+    const main = lead[clamp(Math.round(pos), 0, steps.length - 1)];
+    return swells.sort((a, b) => (b.id === main) - (a.id === main) || b.h * b.h * b.per - a.h * a.h * a.per);
+  });
+}
+
+/* The swell doing most of the work, step by step. Power goes with height squared times
+   period. Handing over costs a little, so the lead changes once when a new swell really
+   takes over and not back and forth while two are level. */
+function mainSwell(tracks, count) {
+  const HANDOVER = 0.5;
+  let best = tracks.map(() => 0);
+  const came = [];
+  for (let s = 0; s < count; s++) {
+    const power = tracks.map(t => t.at[s] ? t.at[s].e * t.at[s].per : 0), all = power.reduce((a, b) => a + b, 0) || 1;
+    const top = best.indexOf(Math.max(...best));
+    came.push(best.map((v, i) => v >= best[top] - HANDOVER ? i : top));
+    best = best.map((v, i) => Math.max(v, best[top] - HANDOVER) + power[i] / all);
+  }
+  const lead = [];
+  let i = best.indexOf(Math.max(...best));
+  for (let s = count - 1; s >= 0; s--) { lead[s] = tracks[i]?.id; i = came[s][i]; }
+  return lead;
+}
+
+function between(a, b, f) {
+  const mix = (x, y) => x + (y - x) * f;
+  return { e: mix(a.e, b.e), dir: (a.dir + (((b.dir - a.dir) % 360 + 540) % 360 - 180) * f + 360) % 360, per: mix(a.per, b.per), wind: mix(a.wind, b.wind) };
 }
 
 /* Persisted prefs: how to order spots, and the user's own custom order. */
@@ -703,24 +821,26 @@ let STATE = {
    draw a metric graph without re-rendering the whole card. */
 let STAT_DETAIL = null;
 
+const swellVars = slots => slots.flatMap(s => ['height', 'direction', 'period'].map(v => `${s}_wave_${v}`)).join(',');
+
 async function fetchAll() {
   const lats = BREAKS.map(b => b.lat).join(',');
   const lons = BREAKS.map(b => b.lon).join(',');
 
   const marineUrl = `${API_MARINE}?latitude=${lats}&longitude=${lons}`
-    + `&hourly=swell_wave_height,swell_wave_direction,swell_wave_period,wave_height,`
-    + `wave_period,sea_level_height_msl,sea_surface_temperature`
+    + `&hourly=${swellVars(['swell', 'secondary_swell', 'wind'])},wave_height,`
+    + `sea_level_height_msl,sea_surface_temperature`
     + `&forecast_days=${FORECAST_DAYS}&timezone=${encodeURIComponent(TZ)}`;
   const windUrl = `${API_WIND}?latitude=${lats}&longitude=${lons}`
     + `&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m`
     + `&daily=sunrise,sunset&forecast_days=${FORECAST_DAYS}&timezone=${encodeURIComponent(TZ)}`;
 
-  // Consensus layers: swell across several wave models, wind across several
+  // Consensus layers: swell from a second wave model, wind across several
   // weather models. Kept as separate, optional requests so the baseline above
   // (and tide/SST) is never at the mercy of these.
   const multiMarineUrl = `${API_MARINE}?latitude=${lats}&longitude=${lons}`
-    + `&hourly=swell_wave_height,swell_wave_direction,swell_wave_period`
-    + `&models=${WAVE_MODELS.join(',')}`
+    + `&hourly=${swellVars(SWELL_SLOTS)}`
+    + `&models=${WAVE_MODEL}`
     + `&forecast_days=${FORECAST_DAYS}&timezone=${encodeURIComponent(TZ)}`;
   const multiWindUrl = `${API_WIND}?latitude=${lats}&longitude=${lons}`
     + `&hourly=wind_speed_10m,wind_direction_10m`
@@ -754,6 +874,8 @@ function buildSeries(marine, wind, multiMarine, multiWind) {
 
     const windByTime = {}; wh.time.forEach((t, k) => { windByTime[t] = k; });
     const mmByTime = {}; mmh?.time?.forEach((t, k) => { mmByTime[t] = k; });
+    const baseParts = k => swellParts(mh, k), otherParts = k => swellParts(mmh, mmByTime[mh.time[k]]);
+    const followed = followSwells(mh.time, [baseParts, otherParts]);
     const wwByTime = {}; wwh?.time?.forEach((t, k) => { wwByTime[t] = k; });
 
     const hours = mh.time.map((t, k) => {
@@ -764,7 +886,6 @@ function buildSeries(marine, wind, multiMarine, multiWind) {
         swellDir: mh.swell_wave_direction[k] ?? 0,
         swellPer: mh.swell_wave_period[k] ?? 0,
         waveH: mh.wave_height[k] ?? 0,
-        waveP: mh.wave_period?.[k] ?? 0,
         tide: mh.sea_level_height_msl?.[k] ?? null,
         waterTemp: mh.sea_surface_temperature?.[k] ?? null,
         windDir: wk != null ? wh.wind_direction_10m[wk] : 0,
@@ -773,16 +894,16 @@ function buildSeries(marine, wind, multiMarine, multiWind) {
         conf: { label: '—', cls: 'conf-unknown', n: 1 },
       };
 
-      // Swell consensus: average the wave models, read spread as confidence.
-      const mk = mmByTime[t];
-      if (mmh && mk != null) {
-        const hs = modelValues(mmh, 'swell_wave_height', WAVE_MODELS, mk);
-        const ps = modelValues(mmh, 'swell_wave_period', WAVE_MODELS, mk);
-        const ds = modelValues(mmh, 'swell_wave_direction', WAVE_MODELS, mk);
-        if (hs.length) { m.swellH = mean(hs); m.conf = swellConfidence(hs); }
-        if (ps.length) m.swellPer = mean(ps);
-        if (ds.length) m.swellDir = circMeanDeg(ds);
+      // Swell consensus: each swell followed through the forecast, in both models.
+      const swells = followed[k];
+      if (swells.length) {
+        m.swells = swells;
+        m.swellH = Math.hypot(...swells.map(w => w.h));
+        m.swellDir = swells[0].dir;
+        m.swellPer = swells[0].per;
       }
+      const seas = [baseParts(k), otherParts(k)].filter(p => p.length).map(parts => Math.hypot(...parts.map(p => p.h)));
+      if (seas.length) m.conf = swellConfidence(seas);
 
       // Wind consensus across the weather models.
       const wwk = wwByTime[t];
@@ -1968,6 +2089,7 @@ function renderDetail(c, b, cur, isToday, day) {
     ? `<button class="stat tappable" type="button" data-metric="${metric}" title="Tap to graph ${k.toLowerCase()} through the day"><span class="sk">${k}</span><span class="sv">${v}</span></button>`
     : `<div class="stat"><span class="sk">${k}</span><span class="sv">${v}</span></div>`;
   const stats = `
+    <h3 class="stat-time">${isToday ? 'Now' : 'Conditions'}, ${fmtTime(cur.time)}</h3>
     <div class="stat-grid">
       ${stat('Swell', `${cur.swellH.toFixed(1)} m`, 'swellH')}
       ${stat('Period', `${Math.round(cur.swellPer)} s`, 'swellPer')}
@@ -2461,6 +2583,26 @@ function swellAtMap(id, from) {
   return past > 0 && past <= 60 ? cape.limit : from;
 }
 
+/* The swells worth drawing: the three that carry the most power over the whole day, so
+   the same ones stay on the map from hour to hour. The hour's main swell comes first. */
+function mapSwells(h, hours) {
+  const swellsAt = x => x.swells || [{ id: 0, h: x.swellH, dir: x.swellDir, per: x.swellPer }];
+  const day = new Map();
+  for (const x of hours) for (const w of swellsAt(x)) day.set(w.id, (day.get(w.id) || 0) + w.h * w.h * w.per);
+  const ranked = [...day].sort((a, b) => b[1] - a[1]), now = swellsAt(h), main = now[0].id;
+  const ids = ranked.filter(([, power]) => power >= 0.12 * ranked[0][1]).slice(0, 3).map(([id]) => id);
+  return [main, ...ids.filter(id => id !== main).slice(0, 2)]
+    .map(id => now.find(w => w.id === id)).filter(w => w && (w.id === main || w.h >= 0.15));
+}
+
+// How tidy the sea looks: the main swell's own lines, unless another cuts across them
+// for most of the day.
+function orderText([main, ...others], hours) {
+  const overDay = id => mean(hours.map(x => x.swells?.find(w => w.id === id)?.h || 0));
+  const crossing = others.some(w => angleDiff(w.dir, main.dir) >= 40 && overDay(w.id) >= 0.5 * overDay(main.id));
+  return crossing ? 'Crossed-up swells' : spacingComp(main.per).text;
+}
+
 /* How much of the open-sea swell gets to the spot. Words, not metres, because the
    seabed close to shore isn't known well enough for a number. */
 function shelterText(share) {
@@ -2488,8 +2630,8 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   slider.max = hours.length - 1;
   slider.value = Math.max(0, hours.findIndex(h => h.time === cur.time));
 
-  const paintKey = h => {
-    part('key').innerHTML = `<div><span>Swell</span><i style="background:${SpotMap.swellKey}"></i><span>0 to ${(h.swellH * 1.1).toFixed(1)} m</span></div>`;
+  const paintKey = height => {
+    part('key').innerHTML = `<div><span>Swell</span><i style="background:${SpotMap.swellKey}"></i><span>0 to ${(height * 1.1).toFixed(1)} m</span></div>`;
   };
   // Put the name on the land side of the pin: try every direction around it and take
   // the one covering least sea, without leaving the map or going under the other labels.
@@ -2517,10 +2659,12 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
   };
   const showHour = () => {
     const h = hours[+slider.value];
-    player.show({ from: swellAtMap(c.break.id, h.swellDir), period: h.swellPer });
-    const swell = `${h.swellH.toFixed(1)} m ${compass(h.swellDir)}, ${Math.round(h.swellPer)} s`;
+    const swells = mapSwells(h, hours), total = Math.hypot(...swells.map(w => w.h));
+    player.show(swells.map(w => ({ id: w.id, h: w.h, from: swellAtMap(c.break.id, w.dir), period: w.per })));
+    const [main, ...others] = swells.map(w => `${w.h.toFixed(1)} m ${compass(w.dir)}, ${Math.round(w.per)} s`);
     const wind = `${compass(h.windDir)} ${Math.round(h.windSpd)} km/h`;
-    part('open').innerHTML = `<b>${swell}</b><span>Open sea swell</span><span>${spacingComp(h.swellPer).text}</span>`;
+    part('open').innerHTML = `<b>${main}</b>${others.map(o => `<em>${o}</em>`).join('')}`
+      + `<span>Open sea swell</span><span>${orderText(swells, hours)}</span>`;
     const blow = part('wind'), side = windDirComp(h.windDir, offshoreOf(profileForHour(c.break, h)));
     blow.hidden = false;
     // forecasts name the direction wind comes from; the arrow points where it's going
@@ -2531,8 +2675,8 @@ async function mountSpotMap(card, { card: c, hours, cur }) {
     pin.querySelector('b').innerHTML = `${esc(c.break.name)}<span>${shelterText(player.share(map.pin))}</span>`;
     placeName();
     part('time').textContent = fmtTime(h.time);
-    slider.setAttribute('aria-valuetext', `${fmtTime(h.time)}, swell ${swell}, wind ${wind}`);
-    paintKey(h);
+    slider.setAttribute('aria-valuetext', `${fmtTime(h.time)}, swell ${[main, ...others].join(' and ')}, wind ${wind}`);
+    paintKey(total);
   };
   const paintView = ({ zoom, x, y }) => {
     const pin = part('pin'), left = (map.pin[0] - x) * zoom, top = (map.pin[1] - y) * zoom;
