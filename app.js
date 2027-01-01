@@ -1776,6 +1776,7 @@ function renderQuickRead(c, b, cur, day) {
       ${renderBoardCall(b, cur, day)}
       ${ratingPills(cur)}
       ${confBadge(cur)}
+      <button class="cam-btn ask-why" type="button" data-ask="${cur.time}">Ask Claude about this</button>
     </section>`;
 }
 
@@ -2061,6 +2062,9 @@ function renderBreaks() {
         x.setAttribute('aria-pressed', String(x === btn));
       });
     });
+    // ask Claude about the rating on show
+    const why = card.querySelector('[data-ask]');
+    if (why) why.onclick = () => openAsk(`Why is ${STAT_DETAIL.card.break.name} rated like this at ${fmtTime(why.dataset.ask)} on ${askDay(day.date)}, and what would make it better?`);
     // let the cam link open in a new tab without toggling the card
     const cam = card.querySelector('[data-cam]');
     if (cam) cam.onclick = e => e.stopPropagation();
@@ -2162,7 +2166,7 @@ const STAT_METRICS = {
    labels shrink with it. */
 const WIDE = window.matchMedia('(min-width: 700px)');
 const FULL = window.matchMedia('(min-width: 1060px)');   // iPad on its side
-[WIDE, FULL].forEach(q => q.addEventListener('change', () => { if (STATE.days.length) renderBreaks(); }));
+[WIDE, FULL].forEach(q => q.addEventListener('change', () => { if (STATE.days.length && PREFS.view !== 'ask') renderBreaks(); }));
 const chartWidth = wide => FULL.matches ? 1100 : WIDE.matches ? wide : 350;
 
 /* Line graph of a single metric across the day's daylight hours. Returns an SVG
@@ -2777,7 +2781,9 @@ function render() {
   renderViewTabs();
   renderTabs();
   renderControls();
-  renderBreaks();
+  const asking = PREFS.view === 'ask';
+  $('#dayTabs').hidden = asking;
+  if (asking) renderAsk(); else renderBreaks();
   if (STATE.updated) {
     $('#updated').textContent = 'Updated ' + STATE.updated.toLocaleTimeString('en-ZA',
       { hour: '2-digit', minute: '2-digit' });

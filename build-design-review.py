@@ -5,6 +5,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 html = open(os.path.join(ROOT, "index.html")).read()
 css  = open(os.path.join(ROOT, "styles.css")).read()
 js   = open(os.path.join(ROOT, "app.js")).read()
+ask  = open(os.path.join(ROOT, "ask.js")).read()
 maps = open(os.path.join(ROOT, "maps.js")).read()   # map photos still load from maps/
 
 # --- offline mock: feed the app realistic Open-Meteo-shaped data, no network ---
@@ -70,6 +71,7 @@ for line in ['<link rel="manifest" href="manifest.json" />',
              '<link rel="icon" href="icon.svg" type="image/svg+xml" />']:
     html = html.replace('  ' + line + '\n', '')
 html = html.replace('<script src="maps.js"></script>', '<script>\n' + maps + '\n</script>')
+html = html.replace('<script src="ask.js"></script>', '<script>\n' + ask + '\n</script>')
 # inline JS (stub + app + auto-expand)
 html = html.replace('<script src="app.js"></script>',
                     '<script>\n' + STUB + '\n' + js + '\n' + EXPAND + '\n</script>')

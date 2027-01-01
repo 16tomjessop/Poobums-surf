@@ -29,6 +29,14 @@ PWA features need to be served over http/https).
 Open the served URL on your phone → **Share → Add to Home Screen**. It launches
 full-screen and caches the last forecast for offline.
 
+## Ask Claude
+
+The **Ask Claude** page answers questions such as "where should I surf tomorrow
+morning?" from the forecast already loaded in the app (`ask.js`). It needs your own
+[Claude API key](https://platform.claude.com/keys/api-keys), pasted once on each device
+and billed by Anthropic. The key is kept in that browser only. This repository is
+public, so never put a key in the code. The rest of the app works without one.
+
 ## Free hosting (optional)
 
 Drop the folder onto [Netlify Drop](https://app.netlify.com/drop) or push to a
