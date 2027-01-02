@@ -1777,7 +1777,7 @@ function renderQuickRead(c, b, cur, day) {
       ${renderBoardCall(b, cur, day)}
       ${ratingPills(cur)}
       ${confBadge(cur)}
-      <button class="cam-btn ask-why" type="button" data-ask="${cur.time}">Ask Claude about this</button>
+      ${ASK_LIVE ? `<button class="cam-btn ask-why" type="button" data-ask="${cur.time}">Ask Claude about this</button>` : ''}
     </section>`;
 }
 

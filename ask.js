@@ -13,6 +13,9 @@
      npx esbuild e.js --bundle --minify --format=iife --target=safari15 --outfile=anthropic-sdk.js
    ========================================================================= */
 
+/* Off: the page is finished but hidden. To show it, set this to true and take
+   `hidden` off its tab in index.html. */
+const ASK_LIVE = false;
 const ASK_MODEL = 'claude-opus-5-6';
 /* US dollars per million tokens, from platform.claude.com/docs/en/about-claude/pricing
    (January 2027). Only used for the cost shown under each answer. */

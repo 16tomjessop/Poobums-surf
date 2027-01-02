@@ -31,7 +31,7 @@ full-screen, and opens without signal so you can still write surf notes (`sw.js`
 
 ## Ask Claude
 
-The **Ask Claude** page answers questions such as "where should I surf tomorrow
+Hidden for now (`ASK_LIVE` in `ask.js`). The **Ask Claude** page answers questions such as "where should I surf tomorrow
 morning?" from the forecast already loaded in the app (`ask.js`). It needs your own
 [Claude API key](https://platform.claude.com/keys/api-keys), pasted once on each device
 and billed by Anthropic. The key is kept in that browser only. This repository is
