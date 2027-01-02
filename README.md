@@ -27,7 +27,23 @@ PWA features need to be served over http/https).
 ## Install to your phone
 
 Open the served URL on your phone → **Share → Add to Home Screen**. It launches
-full-screen and caches the last forecast for offline.
+full-screen, and opens without signal so you can still write surf notes (`sw.js`).
+
+## Ask Claude
+
+Hidden for now (`ASK_LIVE` in `ask.js`). The **Ask Claude** page answers questions such as "where should I surf tomorrow
+morning?" from the forecast already loaded in the app (`ask.js`). It needs your own
+[Claude API key](https://platform.claude.com/keys/api-keys), pasted once on each device
+and billed by Anthropic. The key is kept in that browser only. This repository is
+public, so never put a key in the code. The rest of the app works without one.
+
+## My surfs
+
+**My surfs** keeps free-text notes after a surf, with the swell, wind, tide and forecast for
+those hours (`surfs.js`). Notes go to a private GitHub repository, using a GitHub key pasted
+once on each device. Claude reads them each evening and may suggest a change to how a spot is
+rated. See [tools/surf-notes](tools/surf-notes/README.md). Never put a note or a key in this
+repository, which is public.
 
 ## Free hosting (optional)
 
